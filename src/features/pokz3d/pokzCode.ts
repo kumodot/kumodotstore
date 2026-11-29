@@ -178,7 +178,7 @@ export function formatPokzCode(b: PokzBuild, withExtras = false, borrowed: strin
 // Knobs & lever kit (the separate listing, ?mode=knobs): its own code, it can never load as a case.
 //   PKK1|K=<knob1>_<knob2>|V=<lever body>|H=<lever handle>|<check>     (same checksum as PK1, start 7)
 export const KIT_VERSION = "PKK1";
-export const isKnobKit = (raw: string) => /^\s*PKK1\|/.test(raw);
+export const isKnobKit = (raw: string) => raw.replace(/\s/g, "").startsWith(`${KIT_VERSION}|`);   // copied codes come with line breaks
 export function formatKnobKit(b: Pick<PokzBuild, "knob1" | "knob2" | "lever" | "handle">): string {
   const body = [KIT_VERSION, `K=${b.knob1}_${b.knob2}`, `V=${b.lever}`, `H=${b.handle}`].join("|");
   return `${body}|${checksum(body)}`;
