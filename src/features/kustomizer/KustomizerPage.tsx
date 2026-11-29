@@ -229,6 +229,7 @@ export function KustomizerPage() {
             initialCode={editCode}
             startSku={searchParams.get("sku") ?? productId}
             startPadsOnly={searchParams.get("mode") === "pads"}
+            startKnobsOnly={searchParams.get("mode") === "knobs"}
             editMode={!!editLineId}
             onAddToCart={product ? (code) => {
               if (editLineId) {

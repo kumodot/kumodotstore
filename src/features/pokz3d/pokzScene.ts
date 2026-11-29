@@ -12,11 +12,11 @@ import { POKZ_PRINT_LOOK, type PrintLook } from "@/data/pokzLook.ts";
 export const PAD_PARTS = Array.from({ length: 16 }, (_, i) => `pad_${String(i + 1).padStart(2, "0")}`);
 export const FN_PARTS = ["btn_smp", "btn_patt", "btn_bpm", "btn_star", "btn_fx", "btn_rec"];
 export const TAB_PARTS = ["tab_top", "tab_bottom"];
-export const KNOB_PARTS = ["knob1", "knob2", "lever_handle"];
+export const KNOB_PARTS = ["knob1", "knob2", "lever", "lever_handle"];
 // logo_shield (the logo on the shield, a child of shield_cover) always copies the color of logo_bat (the battery cover logo)
 export const COLOR_PARTS = [...PAD_PARTS, ...FN_PARTS, "btn_play", "pads_led", "FACEPLATE", "back", "bezel", "shield_cover", "logo_shield", ...TAB_PARTS, ...KNOB_PARTS];
-// GLB nodes that are colored as a part with another name: the lever sits on knob slot 1, KNOB on slot 2, KNOB_1 is our copy on slot 1
-const NODE_PART: Record<string, string> = { LEVER: "knob1", KNOB_1: "knob1", KNOB: "knob2", LEVER_HANDLE: "lever_handle" };
+// GLB nodes that are colored as a part with another name: the lever (own color) sits on knob slot 1, KNOB on slot 2, KNOB_1 is our copy on slot 1
+const NODE_PART: Record<string, string> = { LEVER: "lever", KNOB_1: "knob1", KNOB: "knob2", LEVER_HANDLE: "lever_handle" };
 const partName = (o: THREE.Object3D) => NODE_PART[o.name] ?? o.name;
 /** Visible, and every parent visible too. */
 const shown = (o: THREE.Object3D | null) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
@@ -32,6 +32,9 @@ const VIEW_SHIFT = 0.14;
 const SHIELD_SMOOTH_DEG = 50;
 // Same for the pad LEDs: they came out faceted.
 const LED_SMOOTH_DEG = 60;
+// The lever handle came out with broken shading: smooth its normals, and no print lines on it (the ring projection
+// made a mess of its sides).
+const HANDLE_SMOOTH_DEG = 45;
 // Printed look on the shield (not acrylic or glass): a very light normal map of diagonal print lines projected from the top.
 // 0 = off. PRINT_LINE_MM: distance between two lines.
 const SHIELD_LINES_STRENGTH = 0.1;
@@ -160,6 +163,8 @@ export class PokzScene {
   private partOf = new Map<THREE.Object3D, string>();
   private lever: THREE.Object3D | null = null;
   private knobOn1: THREE.Object3D | null = null;   // our copy of KNOB on placeholder 1 (KK setup)
+  private knobOn1Base = new THREE.Vector3();         // its place on slot 1
+  private spareOffset = new THREE.Vector3();         // knobs & lever kit: the third knob waits beside the case (parent space)
   private spins: { node: THREE.Object3D; q0: THREE.Quaternion; p0: THREE.Vector3; pivot: THREE.Vector3; axis: THREE.Vector3; t: number }[] = [];
   private slotCenter: Record<1 | 2, THREE.Vector3 | null> = { 1: null, 2: null };   // world centers of pholder_knob1/2: the spin axes
   private knobCfg: KnobConfig | null = null;
@@ -322,6 +327,15 @@ export class PokzScene {
       copy.visible = false;
       knob.parent.add(copy);
       this.knobOn1 = copy;
+      this.knobOn1Base.copy(copy.position);
+      // the kit has a lever and 2 knobs but the case only 2 slots: the spare knob sits to the right of the case
+      const kw = new THREE.Box3().setFromObject(knob).getSize(new THREE.Vector3()).x;
+      const s1 = new THREE.Box3().setFromObject(ph1).getCenter(new THREE.Vector3());
+      const s2 = new THREE.Box3().setFromObject(ph2).getCenter(new THREE.Vector3());
+      // straight to the side of the knob on slot 2, on its line, one knob width of gap between them
+      const spare = new THREE.Vector3(s2.x + kw * 1.1 - s1.x, 0, s2.z - s1.z);
+      spare.applyMatrix4(new THREE.Matrix4().copy(knob.parent.matrixWorld).invert().setPosition(0, 0, 0));
+      this.spareOffset.set(spare.x, 0, spare.z);
     }
 
     // extra parts: top-level nodes outside the fixed list (badges, masks, Silhouette...) get their own material too,
@@ -387,7 +401,8 @@ export class PokzScene {
     for (const mesh of this.partMeshes) {
       const part = this.partOf.get(mesh)!;
       if (part === "pads_led" && LED_SMOOTH_DEG > 0) mesh.geometry = toCreasedNormals(mesh.geometry, THREE.MathUtils.degToRad(LED_SMOOTH_DEG));
-      if (part === "shield_cover" || part === "pads_led") continue;   // the shield has its own setup, LEDs stay clear
+      if (part === "lever_handle" && HANDLE_SMOOTH_DEG > 0) mesh.geometry = toCreasedNormals(mesh.geometry, THREE.MathUtils.degToRad(HANDLE_SMOOTH_DEG));
+      if (part === "shield_cover" || part === "pads_led" || part === "lever_handle") continue;   // the shield has its own setup, LEDs stay clear
       sharedUVs(mesh, root, KNOB_PARTS.includes(part) ? "cyl" : "top");
     }
     this.setPrintLook(this.printLook);
@@ -492,6 +507,7 @@ export class PokzScene {
     const buttons = [...PAD_PARTS, ...FN_PARTS, "btn_play"];
     for (const [part, m] of Object.entries(this.mats)) {
       if (part === "shield_cover" || part === "pads_led") continue;
+      if (part === "lever_handle") { m.roughness = look.roughness; m.specularIntensity = look.specular; continue; }   // no lines on the handle
       const knob = KNOB_PARTS.includes(part);
       const map = look.lines <= 0 || (knob && !look.knobLines) ? null : knob ? rings : buttons.includes(part) ? horiz : diag;
       if (m.normalMap !== map) { m.normalMap = map; m.needsUpdate = true; }
@@ -540,11 +556,13 @@ export class PokzScene {
   }
 
   /** Pads only: everything but the 16 pads turns into a gray see-through ghost (the pads are sold on their own). */
-  setPadsOnly(on: boolean) {
+  /** "pads" (pads only) or "knobs" (knobs & lever kit): everything else turns into a gray ghost. null: the full case. */
+  setOnly(only: "pads" | "knobs" | null) {
     for (const [mesh, mat] of this.origMat) {
       const part = this.partOf.get(mesh) ?? "";
-      const pad = PAD_PARTS.includes(part) || part === "pads_led";   // the LEDs are part of the pads
-      mesh.material = on && !pad ? this.ghost : mat;
+      const keep = only === "pads" ? PAD_PARTS.includes(part) || part === "pads_led"   // the LEDs are part of the pads
+        : only === "knobs" ? KNOB_PARTS.includes(part) : true;
+      mesh.material = keep ? mat : this.ghost;
     }
   }
 
@@ -612,13 +630,20 @@ export class PokzScene {
   /** `shown` false: the knobs are an add-on the buyer left out, so the case has none (the Pocket Operator's own knobs
    *  show). When they come back (or the setup changes) they spin in once. Call after setVisibility. */
   private knobsShown = true;
-  setKnobs(cfg: KnobConfig, shown = true) {
+  private kitShown = false;
+  /** `kit`: the knobs & lever kit, the lever on slot 1, a knob on slot 2 and the spare knob (knob1) beside the case. */
+  setKnobs(cfg: KnobConfig, shown = true, kit = false) {
     const first = this.knobCfg === null;
-    const changed = !first && (this.knobCfg !== cfg || (shown && !this.knobsShown));
+    const changed = !first && (this.knobCfg !== cfg || (shown && !this.knobsShown) || kit !== this.kitShown);
     this.knobCfg = cfg;
     this.knobsShown = shown;
+    this.kitShown = kit;
     if (this.lever) this.lever.visible = shown && cfg === "LK";
-    if (this.knobOn1) this.knobOn1.visible = shown && cfg === "KK";
+    if (this.knobOn1) {
+      this.knobOn1.visible = shown && (cfg === "KK" || kit);
+      this.knobOn1.position.copy(this.knobOn1Base);
+      if (kit) this.knobOn1.position.add(this.spareOffset);
+    }
     const knob = this.root?.getObjectByName("KNOB");
     if (knob) knob.visible = shown;
     if (!changed || !shown || !this.root) return;
@@ -749,6 +774,45 @@ export class PokzScene {
     this.controls.autoRotate = false;
     window.clearTimeout(this.resumeTimer);
     this.camTween = { from: this.camera.position.clone(), to, ft: this.controls.target.clone(), tt: c, t: 0 };
+  }
+
+  /** Knobs & lever kit: glide close to the knobs, the lever and the spare knob, from lower than straight above (about 50°)
+   *  so their height and shape read. */
+  focusKnobs() {
+    const box = new THREE.Box3();
+    for (const n of ["LEVER", "KNOB", "KNOB_1"]) {
+      const o = this.root?.getObjectByName(n);
+      if (o && shown(o)) box.union(new THREE.Box3().setFromObject(o));
+    }
+    if (box.isEmpty()) return;
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const fit = Math.max(size.x * 1.25 / 2 / (tan * this.camera.aspect * (1 - 2 * VIEW_SHIFT)), size.z * 1.6 / 2 / tan);
+    const dist = fit + size.y;
+    // the view is shifted left for the case (VIEW_SHIFT): aim a bit left of the knobs so they sit in the middle
+    center.x -= VIEW_SHIFT * 2 * dist * tan * this.camera.aspect;
+    const to = center.clone().add(new THREE.Vector3(0, 1, 0.85).normalize().multiplyScalar(dist));
+    this.controls.autoRotate = false;
+    window.clearTimeout(this.resumeTimer);
+    this.devFocusDist = 0;
+    this.camTween = { from: this.camera.position.clone(), to, ft: this.controls.target.clone(), tt: center, t: 0 };
+  }
+
+  /** Pads only: glide to a straight top view where the 16 pads fill the view. */
+  focusPads() {
+    const box = new THREE.Box3();
+    for (const m of this.partMeshes) if (PAD_PARTS.includes(this.partOf.get(m) ?? "") && shown(m)) box.union(new THREE.Box3().setFromObject(m));
+    if (box.isEmpty()) return;
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const dist = Math.max((size.z * 1.25) / 2 / tan, (size.x * 1.25) / 2 / (tan * this.camera.aspect * (1 - 2 * VIEW_SHIFT))) + size.y / 2;
+    const to = center.clone().add(new THREE.Vector3(0, 1, 0.08).normalize().multiplyScalar(dist));
+    this.controls.autoRotate = false;
+    window.clearTimeout(this.resumeTimer);
+    this.devFocusDist = 0;
+    this.camTween = { from: this.camera.position.clone(), to, ft: this.controls.target.clone(), tt: center, t: 0 };
   }
 
   /** Glide the camera back to the start view (a new SKU starts from the same angle). */

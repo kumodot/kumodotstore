@@ -26,7 +26,7 @@ import { FM1_THEMES } from "../src/data/fm1Themes.ts";
 import { KNOBS_OFF, KNOBS_NO_CAP } from "../src/data/knobAvailability.ts";
 import { TEMPLATES } from "../src/data/templates.ts";
 import { KUSTOMIZER_PRODUCTS } from "../src/data/kustomizerProducts.ts";
-import { parsePokzCode, formatPokzCode, partOnModel, withSkuLocks, DEFAULTS as POKZ_DEFAULTS, FN_BUTTONS, MODEL_CODES, PK_VERSION } from "../src/features/pokz3d/pokzCode.ts";
+import { parsePokzCode, formatPokzCode, partOnModel, withSkuLocks, isKnobKit, parseKnobKit, formatKnobKit, DEFAULTS as POKZ_DEFAULTS, FN_BUTTONS, MODEL_CODES, PK_VERSION } from "../src/features/pokz3d/pokzCode.ts";
 import { decodeFm1, isFm1Code, STYLE_LETTER, SLOTS, SLOT_LABEL } from "../src/features/fm1/fm1Code.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -71,6 +71,14 @@ function decode(raw: string) {
     } catch (e) {
       return { ok: false, kind: "fm1", error: (e as Error).message };
     }
+  }
+  if (isKnobKit(raw)) {   // the knobs & lever kit (separate listing): lever body + handle and 2 knobs
+    const k = parseKnobKit(raw);
+    if (!k.ok) return { ok: false, kind: "pokz-knobs", error: k.error };
+    return {
+      ok: true, kind: "pokz-knobs", build: { knob1: k.knob1, knob2: k.knob2, lever: k.lever, handle: k.handle },
+      names: { lever: colorName(k.lever), lever_handle: colorName(k.handle), knob1: colorName(k.knob1), knob2: colorName(k.knob2) },
+    };
   }
   const r = parsePokzCode(raw);
   if (!r.ok) return { ok: false, kind: "pokz", error: r.error };
@@ -134,6 +142,9 @@ function tests() {
     cases.push({ name: `knobs not ordered (${addOn.sku})`, code: formatPokzCode({ ...ab, knobsOff: true }, false, [], addOn), note: "K=0: knobs are an add-on on this SKU and the buyer did not add them. knobs_ordered false, no knobs on the slip" });
     cases.push({ name: `knobs added (${addOn.sku})`, code: formatPokzCode({ ...ab, knobsOff: false, knob1: "BL", knob2: "RD" }, false, [], addOn), note: "the buyer added the knobs: their colors are in K" });
   }
+  const kit = formatKnobKit({ knob1: "OR", knob2: "DG", lever: "WH", handle: "RD" });
+  cases.push({ name: "knobs & lever kit", code: kit, note: "PKK1: lever body (V), lever handle (H), knob 1 and knob 2 (K). Its own product, never a case" });
+  cases.push({ name: "knobs & lever kit, wrong checksum", code: kit.slice(0, -1) + (kit.endsWith("0") ? "1" : "0"), note: "must be an error" });
   const theme = FM1_THEMES[0]?.code;
   if (theme) {
     cases.push({ name: "FM1 case", code: theme, note: `FM1 theme ${FM1_THEMES[0].id}` });

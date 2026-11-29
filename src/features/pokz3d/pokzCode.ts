@@ -60,6 +60,7 @@ export interface PokzBuild {
   knob1: string;                           // slot 1: the lever (LK) or a knob (KK)
   knob2: string;                           // slot 2: always a knob
   handle: string;                          // the lever handle
+  lever: string;                           // the lever body (knobs & lever kit only; cases ship with 2 knobs)
   extra: Record<string, string>;           // GLB parts outside the fixed list (badge_jp_koii, mask_pads_pokz02...): their color
   knobs: KnobConfig;
   knobsOff?: boolean;                      // no knobs ordered (K=0): knobs are an add-on on this SKU and the buyer left them out
@@ -76,6 +77,7 @@ export const DEFAULTS = {
   bezel: "BK",
   knob: "WH",
   handle: "WH",
+  lever: "WH",
 } as const;
 
 export const defaultBuild = (pads: string[]): PokzBuild => ({
@@ -93,6 +95,7 @@ export const defaultBuild = (pads: string[]): PokzBuild => ({
   knob1: DEFAULTS.knob,
   knob2: DEFAULTS.knob,
   handle: DEFAULTS.handle,
+  lever: DEFAULTS.lever,
   extra: {},
   knobs: "KK",
 });
@@ -170,6 +173,25 @@ export function formatPokzCode(b: PokzBuild, withExtras = false, borrowed: strin
     ...(withExtras && extra.length ? [`E=${extra.map(([n, c]) => `${n}.${c}`).join(",")}`] : []),
   ].join("|");
   return `${body}|${checksum(body)}`;
+}
+
+// Knobs & lever kit (the separate listing, ?mode=knobs): its own code, it can never load as a case.
+//   PKK1|K=<knob1>_<knob2>|V=<lever body>|H=<lever handle>|<check>     (same checksum as PK1, start 7)
+export const KIT_VERSION = "PKK1";
+export const isKnobKit = (raw: string) => /^\s*PKK1\|/.test(raw);
+export function formatKnobKit(b: Pick<PokzBuild, "knob1" | "knob2" | "lever" | "handle">): string {
+  const body = [KIT_VERSION, `K=${b.knob1}_${b.knob2}`, `V=${b.lever}`, `H=${b.handle}`].join("|");
+  return `${body}|${checksum(body)}`;
+}
+export type KitResult = { ok: true; knob1: string; knob2: string; lever: string; handle: string } | { ok: false; error: string };
+export function parseKnobKit(raw: string): KitResult {
+  const parts = raw.replace(/\s/g, "").split("|");
+  if (parts[0] !== KIT_VERSION) return { ok: false, error: "Not a knobs & lever code (it should start with PKK1)." };
+  const ck = parts[parts.length - 1];
+  if (checksum(parts.slice(0, -1).join("|")) !== ck) return { ok: false, error: "The code was changed by hand (checksum does not match)." };
+  const get = (k: string) => parts.find((p) => p.startsWith(`${k}=`))?.slice(2) ?? "";
+  const [knob1 = DEFAULTS.knob, knob2 = DEFAULTS.knob] = get("K").split("_");
+  return { ok: true, knob1, knob2, lever: get("V") || DEFAULTS.lever, handle: get("H") || DEFAULTS.handle };
 }
 
 export type ParseResult =

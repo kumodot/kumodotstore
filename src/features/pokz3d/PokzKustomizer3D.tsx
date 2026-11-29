@@ -24,11 +24,11 @@ import { PRODUCTS } from "@/data/products.ts";
 import { POKZ_DEVICES, DEFAULT_DEVICE } from "@/data/pokzDevices.ts";
 import { PokzScene, PAD_PARTS, TAB_PARTS, type ModelTag } from "./pokzScene.ts";
 import {
-  FN_BUTTONS, defaultBuild, formatPokzCode, withSkuLocks, legacyCode, parsePokzCode,
+  FN_BUTTONS, defaultBuild, formatPokzCode, formatKnobKit, parseKnobKit, isKnobKit, withSkuLocks, legacyCode, parsePokzCode,
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.17.0";
+const PROTO_VERSION = "1.18.3";
 // Studio PRINT LOOK sliders: [key, label, min, max, step]
 const LOOK_SLIDERS: [Exclude<keyof PrintLook, "knobLines">, string, number, number, number][] = [
   ["lines", "Lines strength", 0, 0.4, 0.01],
@@ -45,9 +45,11 @@ const GLB = `${import.meta.env.BASE_URL}models/pokz/POKZ_site_v0.8.glb`;
 const TABS_OPEN = false;
 /** What a click on a part edits. Pads only mode: just the pads, the rest is a ghost. Locked parts (SKU rules) are not picked.
  *  The shield is never picked on the case: it only drops in for a look ("Check with the Shield"). */
-const targetFor = (padsOnly: boolean, blocked: (t: string) => boolean, links: Record<string, string> = {}) => (part: string): string | null => {
+const KIT_PARTS = ["knob1", "knob2", "lever", "lever_handle"];
+const targetFor = (only: "pads" | "knobs" | null, blocked: (t: string) => boolean, links: Record<string, string> = {}) => (part: string): string | null => {
   let t = part === "shield_cover" || part === "logo_shield" ? null
-    : padsOnly ? (part.startsWith("pad_") ? part : null)
+    : only === "pads" ? (part.startsWith("pad_") ? part : null)
+    : only === "knobs" ? (KIT_PARTS.includes(part) ? part : null)
     : !TABS_OPEN && TAB_PARTS.includes(part) ? "FACEPLATE" : part;
   if (t) t = leaderOf(t, links);   // a linked part hands the click to the part it follows
   return t && blocked(t) ? null : t;
@@ -113,11 +115,12 @@ const LABEL: Record<string, string> = {
   btn_star: "STAR BUTTON", btn_fx: "FX BUTTON", btn_rec: "RECORD BUTTON",
   btn_play: "PLAY BUTTON", pads_led: "LEDS", FACEPLATE: "FACEPLATE", back: "BACK", bezel: "BEZEL", shield_cover: "SHIELD",
   tab_top: "TOP TAB", tab_bottom: "BOTTOM TAB",
-  knob2: "KNOB 2", lever_handle: "LEVER HANDLE",
+  knob1: "KNOB 1", knob2: "KNOB 2", lever: "LEVER", lever_handle: "LEVER HANDLE",
 };
-const partLabel = (p: string, knobs: KnobConfig = "LK") =>
-  p === "knob1" ? (knobs === "LK" ? "LEVER" : "KNOB 1")
-    : LABEL[p] ?? (p.startsWith("pad_") ? `PAD ${Number(p.slice(4))}` : p.replace(/_/g, " ").toUpperCase());
+// (the setup no longer renames anything: the lever has its own color now; the second argument is kept for the callers)
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const partLabel = (p: string, _knobs: KnobConfig = "LK") =>
+  LABEL[p] ?? (p.startsWith("pad_") ? `PAD ${Number(p.slice(4))}` : p.replace(/_/g, " ").toUpperCase());
 const isFn = (p: string) => p.startsWith("btn_") && p !== "btn_play";
 
 /** The color of an edit target in a build. */
@@ -132,6 +135,7 @@ function colorOfPart(b: PokzBuild, part: string): string {
   if (part === "knob1") return b.knob1;
   if (part === "knob2") return b.knob2;
   if (part === "lever_handle") return b.handle;
+  if (part === "lever") return b.lever;
   if (part === "shield_cover") return b.shield;
   return b.extra[part] ?? "";
 }
@@ -148,6 +152,7 @@ function withColor(b: PokzBuild, part: string, id: string): PokzBuild {
   else if (part === "knob1") n.knob1 = id;
   else if (part === "knob2") n.knob2 = id;
   else if (part === "lever_handle") n.handle = id;
+  else if (part === "lever") n.lever = id;
   else if (part === "shield_cover") n.shield = id;
   else n.extra = { ...n.extra, [part]: id };   // badges, masks and other model details
   return n;
@@ -159,7 +164,7 @@ function sceneColors(b: PokzBuild): Record<string, string> {
   PAD_PARTS.forEach((p, i) => (c[p] = b.pads[i]));
   FN_BUTTONS.forEach((k) => (c[`btn_${k}`] = b.fn[k]));
   Object.assign(c, { btn_play: b.play, pads_led: b.led, FACEPLATE: b.faceplate, back: b.back, bezel: b.bezel, shield_cover: b.shield,
-    knob1: b.knob1, knob2: b.knob2, lever_handle: b.handle });
+    knob1: b.knob1, knob2: b.knob2, lever: b.lever, lever_handle: b.handle });
   TAB_PARTS.forEach((t) => (c[t] = b.faceplate));
   Object.assign(c, b.extra);
   return c;
@@ -182,11 +187,24 @@ function AddOnNote({ what, included, url }: { what: string; included: boolean; u
     : <span className={cls}>{what} {included ? "INCLUDED" : "OPTIONAL"}</span>;
 }
 
-export function PokzKustomizer3D({ embedded = false, initialCode = null, startSku = null, startPadsOnly = false, onAddToCart, editMode = false }: {
+/** A bag button glued to an add-on's button: buys the add-on on its Etsy listing (new tab). Nothing without a listing. */
+function BuyBag({ url, what }: { url: string; what: string }) {
+  const link = cleanUrl(url);
+  if (!link) return null;
+  return (
+    <a href={link} target="_blank" rel="noopener noreferrer" title={`Buy the ${what} on Etsy`} aria-label={`Buy the ${what} on Etsy`}
+      className="flex items-center justify-center w-9 min-h-8 border border-l-0 border-border hover:border-accent hover:bg-accent/10">
+      <img src="/add-to-bag_blue.png" alt="" className="w-4 h-4 object-contain" />
+    </a>
+  );
+}
+
+export function PokzKustomizer3D({ embedded = false, initialCode = null, startSku = null, startPadsOnly = false, startKnobsOnly = false, onAddToCart, editMode = false }: {
   embedded?: boolean;                        // inside the Kustomizer page (it draws the title and the product cards)
   initialCode?: string | null;               // ?code= from the cart's "edit" link, or an old 2D code
   startSku?: string | null;                  // ?sku= (or the store product): open on that case, the other cases tucked away
   startPadsOnly?: boolean;                   // ?mode=pads: open on "Pads only" (the 16 pads sold on their own)
+  startKnobsOnly?: boolean;                  // ?mode=knobs: open on "Knobs & lever" (the knob kit sold on its own)
   onAddToCart?: (code: string) => void;      // only when the page was opened for a store product
   editMode?: boolean;                        // editing a cart line: the button says Update
 } = {}) {
@@ -228,7 +246,29 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   const [codeIn, setCodeIn] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [padsOnly, setPadsOnly] = useState(startPadsOnly);   // the 16 pads sold on their own: the case is a gray ghost
+  const [padsOnly, setPadsOnly] = useState(startPadsOnly && !startKnobsOnly);   // the 16 pads sold on their own: the case is a gray ghost
+  const [knobsOnly, setKnobsOnly] = useState(startKnobsOnly);   // the knobs & lever kit sold on its own: same, only the knobs
+  const only = padsOnly ? "pads" : knobsOnly ? "knobs" : null;
+  const special = only !== null;
+  // a part sold on its own: the camera moves in on it (the knobs a bit lower than straight above, the pads top down);
+  // back to the full case, it goes back to the start view
+  const wasSpecial = useRef(false);
+  useEffect(() => {
+    const s = scene.current;
+    if (!s || loading) return;
+    if (knobsOnly) window.setTimeout(() => s.focusKnobs(), 60);   // after the knobs are placed (spare knob beside the case)
+    else if (padsOnly) window.setTimeout(() => s.focusPads(), 60);
+    else if (wasSpecial.current) s.resetView();
+    wasSpecial.current = knobsOnly || padsOnly;
+  }, [knobsOnly, padsOnly, loading]);   // a part sold on its own: the case rules (locks, view only, add-ons) do not apply
+  const setMode = (m: "case" | "pads" | "knobs") => {
+    setPadsOnly(m === "pads"); setKnobsOnly(m === "knobs");
+    const [path, q = ""] = window.location.hash.slice(1).split("?");
+    const p = new URLSearchParams(q);
+    if (m === "case") p.delete("mode"); else p.set("mode", m);
+    const qs = p.toString();
+    window.history.replaceState(window.history.state, "", `#${path || "/kustomize"}${qs ? `?${qs}` : ""}`);
+  };
   const [affect, setAffect] = useState<Affect>("single");
   const [flick, setFlick] = useState<Record<string, string> | null>(null);   // the shuffle after a change
   const [shieldOn, setShieldOn] = useState(false);
@@ -284,7 +324,8 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   // pads only: the order is just the legacy 16-pad code
   // an order of a SKU leaves its locked parts out ("-"): the SKU decides them (withSkuLocks), the slip never shows a color
   // the buyer could not pick
-  const code = padsOnly ? legacyCode(build.pads)
+  const code = knobsOnly ? formatKnobKit(build)
+    : padsOnly ? legacyCode(build.pads)
     : formatPokzCode({ ...withLinks(build, links), device: build.device || myPoId() }, false, [], skuId ? { locks, viewOnly } : undefined);
   const legacy = legacyCode(build.pads);
   // the pad themes are drawn on the current case: its faceplate, bezel, buttons and knobs
@@ -328,9 +369,10 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     const shown = withLinks(preview ? targets.reduce((b, t) => withColor(b, t, preview), build) : build, links);
     s.setColors({ ...sceneColors(shown), ...(flick ?? {}) });
     s.setVisibility(tagOf(build.model), hidden, borrowed);
-    s.setKnobs(build.knobs, !build.knobsOff);   // knobs not added: hidden; added: they spin in
+    // cases: 2 knobs (hidden when not added). The kit: lever on slot 1, knob 2 on slot 2, knob 1 beside the case
+    s.setKnobs(knobsOnly ? "LK" : "KK", knobsOnly || !build.knobsOff, knobsOnly);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [build, preview, sel, affect, fnAffect, flick, loading, hidden, links, borrowed]);
+  }, [build, preview, sel, affect, fnAffect, flick, loading, hidden, links, borrowed, knobsOnly]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { scene.current?.select(targets); }, [sel, affect, fnAffect, loading]);
@@ -366,9 +408,9 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     // pads only: the pads are the product, the case rules (locks, view only) do not apply to them
     // knobs left out (an add-on the buyer did not add): they can't be picked until "Add custom knobs"
     const knobOff = (t: string) => !!build.knobsOff && ["knob1", "knob2", "lever_handle"].includes(t);
-    s.targetOf = targetFor(padsOnly, (t) => rulesOn && !padsOnly && (viewOnly || locks.includes(lockKey(t)) || extras.includes(t) || knobOff(t)), links);
-    if (!loading) s.setPadsOnly(padsOnly);
-  }, [padsOnly, loading, unlocked, viewOnly, locks, extras, links, build.knobsOff]);
+    s.targetOf = targetFor(only, (t) => rulesOn && !special && (viewOnly || locks.includes(lockKey(t)) || extras.includes(t) || knobOff(t)), links);
+    if (!loading) s.setOnly(only);
+  }, [only, special, loading, unlocked, viewOnly, locks, extras, links, build.knobsOff]);
 
   // the buyer's PO model: remembered in this browser, kept when a SKU or code is loaded without one
   const myPo = build.device || (() => { try { return localStorage.getItem(MY_PO) ?? ""; } catch { return ""; } })() || DEFAULT_DEVICE;
@@ -449,17 +491,24 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   // products that use this Kustomizer: turned on in the Products tab ("3D Kustomizer")
   const products3d = PRODUCTS.filter((p) => p.kustomizer3d);
   const rules = !unlocked;                       // buyers (or the Studio previewing as a buyer) follow the SKU rules
-  const padsLocked = rules && !padsOnly && (viewOnly || locks.includes("pads"));
+  const padsLocked = knobsOnly || (rules && !padsOnly && (viewOnly || locks.includes("pads")));
 
   const paint = (id: string) => {
     if (!targets.length) return;
-    if (rules && !padsOnly && (viewOnly || targets.some((t) => locks.includes(lockKey(t)) || extras.includes(t)))) return;
+    if (rules && !special && (viewOnly || targets.some((t) => locks.includes(lockKey(t)) || extras.includes(t)))) return;
     setPreview(null);
     setBuild((b) => targets.reduce((n, t) => withColor(n, t, id), b));
     shuffle(targets);
   };
 
   const apply = () => {
+    if (isKnobKit(codeIn)) {   // a knobs & lever code: switch to the kit and load its colors
+      const k = parseKnobKit(codeIn);
+      if (!k.ok) return setMsg(k.error);
+      setMode("knobs");
+      setBuild((b) => ({ ...b, knob1: k.knob1, knob2: k.knob2, lever: k.lever, handle: k.handle }));
+      return setMsg("");
+    }
     const r = parsePokzCode(codeIn);
     if (!r.ok) return setMsg(r.error);
     if (r.legacy) {
@@ -487,9 +536,9 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   };
 
   // a view-only case: nothing to click, say so instead of "click a part"
-  const viewing = rules && !padsOnly && viewOnly;
-  const knobsAddOn = !!skuId && !knobsIncluded && !viewOnly && !(locks.includes("knob1") && locks.includes("knob2")) && !padsOnly;
-  const knobFocus = !viewing && !padsOnly && ["knob1", "knob2", "lever_handle"].includes(sel ?? hover ?? "");
+  const viewing = rules && !special && viewOnly;
+  const knobsAddOn = !!skuId && !knobsIncluded && !viewOnly && !(locks.includes("knob1") && locks.includes("knob2")) && !special;
+  const knobFocus = !viewing && !special && ["knob1", "knob2", "lever", "lever_handle"].includes(sel ?? hover ?? "");
   const shownLabel = viewing ? "VIEW ONLY" : hover ? partLabel(hover, build.knobs) : sel ? partLabel(sel, build.knobs) : "CLICK A PART";
 
   return (
@@ -563,6 +612,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
               <div className="pointer-events-none absolute right-2 bottom-10 sm:right-3 sm:bottom-11 z-10 text-right">
                 <span className="ks block text-lg sm:text-3xl leading-none text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]">{skuName.replace(/[\s_-]*case$/i, "")}</span>
                 {padsOnly && <span className="mono block mt-1 text-[10px] sm:text-xs text-accent">PADS ONLY</span>}
+                {knobsOnly && <span className="mono block mt-1 text-[10px] sm:text-xs text-accent">KNOBS &amp; LEVER</span>}
               </div>
             )}
             {/* same note as the FM1 view: the 3D is a light preview, not the print model */}
@@ -575,7 +625,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                 onPick={paint} onPreview={setPreview} onClose={() => { setPreview(null); setSel(null); }} />
             )}
             {/* YOUR P.O. MODEL: a tab at the bottom center, the models slide up over the 3D view (like DEVICE COLOR on the FM1) */}
-            {!sel && (
+            {!sel && !special && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 overflow-hidden rounded-b-xl">
                 <div className="transition-transform duration-300 ease-out" style={{ transform: poOpen ? "translateY(0)" : "translateY(calc(100% - 32px))" }}>
                   <div className="flex justify-center">
@@ -644,23 +694,25 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                   </button>
                 ))}
               </>
-            ) : !padsOnly ? (
+            ) : !special ? (
               <>
                 {knobsAddOn && (
-                  <button onClick={() => { setSel(null); setBuild((b) => ({ ...b, knobsOff: !b.knobsOff })); }}
-                    title="The knobs are sold as a separate listing"
-                    className={`px-3 min-h-8 border text-xs cursor-pointer ${!build.knobsOff ? "border-accent text-accent" : "border-border text-text-secondary hover:border-accent"}`}>
-                    {build.knobsOff ? "Add custom knobs (sold separately)" : "Remove the knobs"}
+                  <span className="inline-flex">
+                    <button onClick={() => { setSel(null); setBuild((b) => ({ ...b, knobsOff: !b.knobsOff })); }}
+                      title="The knobs are sold as a separate listing"
+                      className={`px-3 min-h-8 border text-xs cursor-pointer ${!build.knobsOff ? "border-accent text-accent" : "border-border text-text-secondary hover:border-accent"}`}>
+                      {build.knobsOff ? "Add custom knobs" : "Remove the knobs"}
+                    </button>
+                    <BuyBag url={knobsUrl} what="knobs" />
+                  </span>
+                )}
+                <span className="inline-flex">
+                  <button onClick={() => setShieldOn(!shieldOn)}
+                    className={`px-3 min-h-8 border text-xs cursor-pointer ${shieldOn ? "border-accent text-accent" : "border-border text-text-secondary hover:border-accent"}`}>
+                    {shieldOn ? "Remove the Shield" : "Check with the Shield"}
                   </button>
-                )}
-                {knobsAddOn && cleanUrl(knobsUrl) && (
-                  <a href={cleanUrl(knobsUrl)} target="_blank" rel="noopener noreferrer"
-                    className="self-center text-xs text-text-muted underline hover:text-accent">Get the knobs on Etsy ↗</a>
-                )}
-                <button onClick={() => setShieldOn(!shieldOn)}
-                  className={`px-3 min-h-8 border text-xs cursor-pointer ${shieldOn ? "border-accent text-accent" : "border-border text-text-secondary hover:border-accent"}`}>
-                  {shieldOn ? "Remove the Shield" : "Check with the Shield"}
-                </button>
+                  {!shieldIncluded && <BuyBag url={shieldUrl} what="shield" />}
+                </span>
                 {shieldOn && shieldColors.map((c) => (
                   <button key={c.id} title={c.name} aria-label={c.name}
                     onClick={() => setBuild((b) => ({ ...b, shield: c.id }))}
@@ -679,9 +731,9 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
           <section>
             <h2 className="ks text-xl text-text-primary mb-2">PRODUCT</h2>
             <div className="flex gap-2">
-              {([[false, "Full case"], [true, "Pads only"]] as [boolean, string][]).map(([v, l]) => (
-                <button key={l} onClick={() => { setSel(null); setShieldOn(false); setPadsOnly(v); }}
-                  className={`px-3 py-1.5 border text-sm cursor-pointer ${padsOnly === v ? "border-accent text-text-primary" : "border-border text-text-secondary hover:border-accent"}`}>
+              {([["case", "Full case"], ["pads", "Pads only"], ["knobs", "Knobs & lever"]] as ["case" | "pads" | "knobs", string][]).map(([v, l]) => (
+                <button key={l} onClick={() => { setSel(null); setShieldOn(false); setMode(v); }}
+                  className={`px-3 py-1.5 border text-sm cursor-pointer ${(only ?? "case") === v ? "border-accent text-text-primary" : "border-border text-text-secondary hover:border-accent"}`}>
                   {l}
                 </button>
               ))}
@@ -871,7 +923,8 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
               {!products3d.length && <p className="text-xs text-accent">Turn on "3D Kustomizer" on a product in the Products tab first.</p>}
               {skuId && (
                 <p className="text-[11px] text-text-muted break-all">Direct link: <span className="font-mono text-text-secondary select-all">https://store.kumodot.art/#/kustomize?sku={skuId}</span>
-                  <br />Pads only: <span className="font-mono text-text-secondary select-all">https://store.kumodot.art/#/kustomize?sku={skuId}&amp;mode=pads</span></p>
+                  <br />Pads only: <span className="font-mono text-text-secondary select-all">https://store.kumodot.art/#/kustomize?sku={skuId}&amp;mode=pads</span>
+                  <br />Knobs &amp; lever: <span className="font-mono text-text-secondary select-all">https://store.kumodot.art/#/kustomize?sku={skuId}&amp;mode=knobs</span></p>
               )}
               <p className="text-[11px] text-text-muted">Saves the colors you see, the locks and the parts that show for this product into src/data/pokzModels.ts. Publish from the Studio to put it live.</p>
             </section>
