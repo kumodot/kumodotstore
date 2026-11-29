@@ -11,6 +11,7 @@ import { offeredColors } from "@/data/colorAvailability.ts";
 import { ThemeFilmstrip } from "@/components/ui/ThemeFilmstrip.tsx";
 import { GlitchTitle } from "@/components/ui/GlitchTitle.tsx";
 import { CodeOutput } from "@/features/kustomizer/components/CodeOutput.tsx";
+import { SwipePicker } from "@/components/ui/SwipePicker.tsx";
 import { PokzThumb } from "@/features/kustomizer/components/PokzThumb.tsx";
 import type { PokzLook } from "@/features/kustomizer/components/PokzSilhouette.tsx";
 import { RadialColorMenu } from "@/features/fm1/RadialColorMenu.tsx";
@@ -26,7 +27,7 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.5.2";
+const PROTO_VERSION = "1.8.1";
 const GLB = `${import.meta.env.BASE_URL}models/pokz/POKZ_site_v0.8.glb`;
 
 // Locked for now: the tabs follow the faceplate and a click on them edits the faceplate.
@@ -200,6 +201,14 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   const flickTimer = useRef(0);
 
   const host = useRef<HTMLDivElement>(null);
+  const editor = useRef<HTMLDivElement>(null);   // the 3D + controls block: a click on the 3D brings it to the top (same as the FM1)
+  const toEditor = () => {
+    const el = editor.current; if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    if (Math.abs(top - 76) > 12) window.setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  };
+  const toEditorRef = useRef(toEditor);
+  toEditorRef.current = toEditor;
   const scene = useRef<PokzScene | null>(null);
 
   const all = colorsStore.getColors();
@@ -234,6 +243,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
       setPreview(null);
       if (shieldRef.current) { setShieldOn(false); return; }   // editing needs the shield out of the way
       setSel(t);
+      if (t) toEditorRef.current();
     };
     s.onHover = setHover;
     scene.current = s;
@@ -296,6 +306,13 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   useEffect(() => {
     if (!loading) scene.current?.setDevice(po.accent, screenUrls(po.id));
   }, [po, loading]);
+  const phone = typeof window !== "undefined" && window.innerWidth < 640;
+  const swipeX = useRef(0);
+  const swipeUsed = useRef(false);
+  const stepPo = (dir: number) => {
+    const i = POKZ_DEVICES.findIndex((d) => d.id === po.id);
+    pickPo(POKZ_DEVICES[(i + dir + POKZ_DEVICES.length) % POKZ_DEVICES.length].id);
+  };
   const pickPo = (id: string) => {
     setBuild((b) => ({ ...b, device: id }));
     try { localStorage.setItem(MY_PO, id); } catch { /* private mode */ }
@@ -431,11 +448,11 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
         onRemove={() => {}}
       />}
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] items-start">
+      <div ref={editor} style={{ scrollMarginTop: 76 }} className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] items-start">
         {/* 3D */}
-        <div className="lg:sticky lg:top-[88px]">
+        <div className="sticky top-[73px] z-30 min-w-0 self-start bg-[#0d0d0c]/95 backdrop-blur pb-2 -mx-4 px-4 lg:mx-0 lg:px-0 lg:bg-transparent lg:backdrop-blur-none lg:top-[88px]">
           <div className="relative" data-keep-radial>
-            <div ref={host} className="w-full h-[46vh] min-h-[280px] sm:h-auto sm:aspect-[4/3] rounded-xl overflow-hidden border border-border bg-[#1f2125]" />
+            <div ref={host} className="w-full h-[46vh] min-h-[280px] sm:h-auto sm:aspect-[4/3] sm:max-h-[32vh] lg:max-h-none rounded-xl overflow-hidden border border-border bg-[#1f2125]" />
             {loading && <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-text-muted">Loading 3D preview…</p>}
             {shieldOn && (
               <div className="pointer-events-none absolute inset-x-0 top-12 flex justify-center z-10">
@@ -444,9 +461,10 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                 </span>
               </div>
             )}
-            {/* the case being customized, always in view (bottom left, clear of the P.O. tab and the color ring) */}
-            {skuName && (
-              <div className="pointer-events-none absolute left-2 bottom-10 sm:left-3 sm:bottom-11 z-10">
+            {/* the case being customized: bottom right, in the space the start view leaves free (the case sits on the left).
+                It steps aside while the colors are open, they use that side. */}
+            {skuName && !sel && (
+              <div className="pointer-events-none absolute right-2 bottom-10 sm:right-3 sm:bottom-11 z-10 text-right">
                 <span className="ks block text-lg sm:text-3xl leading-none text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]">{skuName.replace(/[\s_-]*case$/i, "")}</span>
                 {padsOnly && <span className="mono block mt-1 text-[10px] sm:text-xs text-accent">PADS ONLY</span>}
               </div>
@@ -465,27 +483,42 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 overflow-hidden rounded-b-xl">
                 <div className="transition-transform duration-300 ease-out" style={{ transform: poOpen ? "translateY(0)" : "translateY(calc(100% - 32px))" }}>
                   <div className="flex justify-center">
-                    <button onClick={() => setPoOpen(!poOpen)} aria-expanded={poOpen}
-                      className="pointer-events-auto group relative h-8 min-w-[230px] px-12 cursor-pointer">
+                    {/* phone: no drawer (it would cover the whole 3D). Swipe the tab sideways, or tap its arrows, to step through the models */}
+                    <button
+                      onClick={(e) => {
+                        if (!phone) return setPoOpen(!poOpen);
+                        const r = e.currentTarget.getBoundingClientRect();
+                        stepPo(e.clientX < r.left + r.width / 2 ? -1 : 1);   // phone: tap the left or right half
+                      }}
+                      onPointerDown={(e) => { swipeX.current = e.clientX; }}
+                      onPointerUp={(e) => {
+                        const dx = e.clientX - swipeX.current;
+                        if (phone && Math.abs(dx) > 30) { e.preventDefault(); swipeUsed.current = true; stepPo(dx < 0 ? 1 : -1); }
+                      }}
+                      onClickCapture={(e) => { if (swipeUsed.current) { swipeUsed.current = false; e.stopPropagation(); e.preventDefault(); } }}
+                      aria-expanded={phone ? undefined : poOpen} aria-label={phone ? "Your P.O. model: swipe or tap the arrows to change" : undefined}
+                      className="pointer-events-auto group relative h-8 min-w-[230px] px-12 cursor-pointer touch-pan-y select-none">
                       <svg viewBox="0 0 190 32" preserveAspectRatio="none" className="absolute inset-0 w-full h-full text-border-light group-hover:text-accent transition-colors" aria-hidden="true">
                         <path d="M0 32 C16 32 18 1 34 1 L156 1 C172 1 174 32 190 32 Z" fill="rgba(13,13,12,0.45)" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
                       </svg>
                       <span className="relative flex h-full items-center justify-center gap-2 pt-0.5 whitespace-nowrap">
+                        {phone && <span className="text-accent text-xl font-bold leading-none mr-1">‹</span>}
                         <span className="w-4 h-4 rounded-full border border-white/40" style={{ background: po.accent }} />
-                        <span className="mono text-[10px] tracking-wider text-white/55 group-hover:text-white/80">YOUR P.O. MODEL · <span className="text-white/85">{po.name}</span></span>
+                        <span className="mono text-[10px] tracking-wider text-white/55 group-hover:text-white/80">{phone ? "" : "YOUR P.O. MODEL · "}<span className="text-white/85">{po.name}</span></span>
+                        {phone && <span className="text-accent text-xl font-bold leading-none ml-1">›</span>}
                       </span>
                     </button>
                   </div>
                   <div className="pointer-events-auto border-t border-border-light bg-[#0d0d0c]/70 backdrop-blur-[3px] px-3 py-3">
-                    <div className="flex flex-wrap justify-center gap-1.5">
-                      {POKZ_DEVICES.map((d) => (
-                        <button key={d.id} onClick={() => pickPo(d.id)}
-                          className={`flex items-center gap-1.5 px-2 min-h-8 border text-[11px] cursor-pointer ${d.id === po.id ? "border-accent text-accent" : "border-border-light text-text-primary hover:border-accent"}`}>
+                    {/* 3 models at a time, arrows (or a swipe) step through the rest */}
+                    <SwipePicker items={POKZ_DEVICES} current={Math.max(0, POKZ_DEVICES.findIndex((d) => d.id === po.id))}
+                      onPick={(i) => pickPo(POKZ_DEVICES[i].id)} keyOf={(d) => d.id}
+                      render={(d, picked) => (
+                        <span className={`flex items-center gap-1.5 px-2 min-h-8 border text-[11px] whitespace-nowrap ${picked ? "border-accent text-accent" : "border-border-light text-text-primary hover:border-accent"}`}>
                           <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: d.accent }} />
                           {d.name}{d.special && <span className="text-text-muted">★</span>}
-                        </button>
-                      ))}
-                    </div>
+                        </span>
+                      )} />
                   </div>
                 </div>
               </div>
@@ -532,7 +565,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
           </p>
         </div>
 
-        <div className="space-y-5">
+        <div className="space-y-5 min-w-0">
           <section>
             <h2 className="ks text-xl text-text-primary mb-2">PRODUCT</h2>
             <div className="flex gap-2">
@@ -551,7 +584,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
             <div className="flex gap-2">
               <input id="pokz3d-code" value={codeIn} onChange={(e) => setCodeIn(e.target.value)} onKeyDown={(e) => e.key === "Enter" && apply()}
                 placeholder="BK_WH_BK_WH/WH_BK_WH_BK/...|PK1|..."
-                className="flex-1 p-2.5 bg-surface-card border border-border rounded-lg text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none font-mono text-sm" />
+                className="flex-1 min-w-0 p-2.5 bg-surface-card border border-border rounded-lg text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none font-mono text-sm" />
               <button onClick={apply} className="px-4 py-2.5 bg-accent text-surface font-medium rounded-lg hover:bg-accent-hover cursor-pointer">Apply</button>
             </div>
             {msg && <p className="text-xs text-text-muted mt-1">{msg}</p>}
@@ -605,7 +638,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                   {[...LINKABLE, ...extras.filter((n) => onModel(n, tagOf(build.model)))].map((f) => (
                     <label key={f} className="flex items-center justify-between gap-2 text-xs text-text-secondary">
                       <span className="font-mono truncate">{f}</span>
-                      <select value={links[f] ?? ""} className="bg-surface-card border border-border text-text-primary text-xs p-1 cursor-pointer"
+                      <select value={links[f] ?? ""} className="min-w-0 max-w-[60%] bg-surface-card border border-border text-text-primary text-xs p-1 cursor-pointer"
                         onChange={(e) => setLinks((l) => { const n = { ...l }; if (e.target.value) n[f] = e.target.value; else delete n[f]; return n; })}>
                         <option value="">own color</option>
                         {[...LINKABLE, ...extras].filter((x) => x !== f).map((x) => <option key={x} value={x}>= {x}</option>)}
@@ -634,7 +667,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
               <div className="grid grid-cols-[110px_1fr] gap-2 items-center">
                 {/* a SKU is one of the store products (Products tab): its id goes in the order code as T=<id> */}
                 <label className="mono text-text-muted" htmlFor="sku-id">PRODUCT</label>
-                <select id="sku-id" value={skuDraft}
+                <select id="sku-id" value={skuDraft} style={{ minWidth: 0, width: "100%" }}
                   onChange={(e) => { const p = PRODUCTS.find((x) => x.id === e.target.value); setSkuDraft(e.target.value); if (p && !skus.some((k) => k.sku === p.id)) setSkuName(p.name); }}
                   className="p-2 bg-surface-card border border-border text-text-primary text-sm focus:border-accent focus:outline-none cursor-pointer">
                   <option value="">{products3d.length ? "Pick a product…" : "No product uses the 3D Kustomizer yet"}</option>
@@ -644,7 +677,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                 </select>
                 <label className="mono text-text-muted" htmlFor="sku-name">BUTTON NAME</label>
                 <input id="sku-name" value={skuName} onChange={(e) => setSkuName(e.target.value)} placeholder="Name on the button"
-                  className="p-2 bg-surface-card border border-border text-text-primary text-sm focus:border-accent focus:outline-none" />
+                  className="min-w-0 p-2 bg-surface-card border border-border text-text-primary text-sm focus:border-accent focus:outline-none" />
               </div>
               <label className="flex items-center gap-2 text-sm text-text-primary cursor-pointer">
                 <input type="checkbox" checked={skuEnabled} onChange={(e) => setSkuEnabled(e.target.checked)} className="accent-[#FF5A1F]" />

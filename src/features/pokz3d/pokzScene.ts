@@ -25,6 +25,18 @@ export const MODEL_TAGS = ["pokz01", "pokz02", "koii"] as const;
 export type ModelTag = (typeof MODEL_TAGS)[number];
 // parts of the Pocket Operator that follow the buyer's PO model (YOUR POCKET OPERATOR): never picked, never black
 const DEVICE_LOOK = ["device_color", "device_screen"];
+const VIEW_SHIFT = 0.14;
+
+// One audio context for the snap sounds, unlocked by the first touch: phone browsers only let sound start inside a tap,
+// and the snap plays later (at the end of an animation), so a context made there stayed silent.
+let audio: AudioContext | null = null;
+function unlockAudio() {
+  try {
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    audio ??= new AC();
+    if (audio.state === "suspended") void audio.resume();
+  } catch { /* no audio */ }
+}   // the start view puts the case this much (of the view width) left of center
 const tagsOf = (name: string) => MODEL_TAGS.filter((t) => new RegExp(`_${t}(?=_|$)`, "i").test(name));
 
 export type ColorLookup = { hex: (id: string) => string; translucent: (id: string) => boolean };
@@ -181,7 +193,8 @@ export class PokzScene {
     this.controls.enableDamping = true;
     this.controls.minDistance = 0.05;
     this.controls.maxDistance = 0.6;
-    this.controls.autoRotate = true;
+    // no idle spin: the case waits, top view, so the keys are easy to tap
+    this.controls.autoRotate = false;
     this.controls.autoRotateSpeed = 0.6;
     this.controls.addEventListener("start", () => {
       this.camTween = null;
@@ -189,7 +202,7 @@ export class PokzScene {
       window.clearTimeout(this.resumeTimer);
     });
     this.controls.addEventListener("end", () => {
-      this.resumeTimer = window.setTimeout(() => (this.controls.autoRotate = true), 4000);
+      window.clearTimeout(this.resumeTimer);
     });
 
     this.resizeObs = new ResizeObserver(() => this.resize());
@@ -337,15 +350,19 @@ export class PokzScene {
   }
 
   /** Point the camera at the case: from the front, a little above. */
+  /** Start view: from above, close, the whole case in frame, on the left side of the view so the right side is free
+   *  for the color column (phone) or the color ring (desktop). The shift is a view offset: orbiting keeps it. */
   private frame() {
     const box = this.visibleBox();
-    const c = box.getCenter(new THREE.Vector3());
-    const r = box.getSize(new THREE.Vector3()).length() / 2;
-    const dist = (r / Math.sin(THREE.MathUtils.degToRad(this.camera.fov / 2))) * 1.05;
-    this.controls.target.copy(c);
-    this.camera.position.copy(c).add(new THREE.Vector3(0, 0.9, 0.45).normalize().multiplyScalar(dist));
+    const c = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const usableW = 1 - 2 * VIEW_SHIFT;             // the case keeps clear of the right edge
+    const dist = Math.max((c.z * 1.08) / 2 / tan, (c.x * 1.1) / 2 / (tan * this.camera.aspect * usableW)) + c.y / 2;
+    this.controls.target.copy(center);
+    this.camera.position.copy(center).add(new THREE.Vector3(0, 1, 0.18).normalize().multiplyScalar(dist));
     this.controls.update();
-    this.home = { pos: this.camera.position.clone(), target: c.clone() };
+    this.home = { pos: this.camera.position.clone(), target: center.clone() };
   }
 
   /** Colors per part (tabs included). */
@@ -517,7 +534,7 @@ export class PokzScene {
     this.controls.target.lerpVectors(k.ft, k.tt, e);
     if (k.t >= 1) {
       this.camTween = null;
-      this.resumeTimer = window.setTimeout(() => (this.controls.autoRotate = true), 4000);
+      window.clearTimeout(this.resumeTimer);
     }
   }
 
@@ -545,8 +562,10 @@ export class PokzScene {
   /** The click when the shield seats: a tiny synthesized click and thump (same as the FM1), plus the ring. */
   private snap() {
     try {
-      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AC();
+      unlockAudio();
+      const ctx = audio;
+      if (!ctx || ctx.state !== "running") throw new Error("audio locked");
+      const t0 = ctx.currentTime;
       const n = Math.floor(ctx.sampleRate * 0.035);
       const buf = ctx.createBuffer(1, n, ctx.sampleRate);
       const d = buf.getChannelData(0);
@@ -556,13 +575,12 @@ export class PokzScene {
       const g = ctx.createGain(); g.gain.value = 0.85;
       src.connect(f).connect(g).connect(ctx.destination);
       const o = ctx.createOscillator(); o.type = "sine";
-      o.frequency.setValueAtTime(170, ctx.currentTime); o.frequency.exponentialRampToValueAtTime(70, ctx.currentTime + 0.09);
+      o.frequency.setValueAtTime(170, t0); o.frequency.exponentialRampToValueAtTime(70, t0 + 0.09);
       const og = ctx.createGain();
-      og.gain.setValueAtTime(0.5, ctx.currentTime); og.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.11);
+      og.gain.setValueAtTime(0.5, t0); og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
       o.connect(og).connect(ctx.destination);
-      o.start(); o.stop(ctx.currentTime + 0.12);
-      src.onended = () => void ctx.close();
-      src.start();
+      o.start(t0); o.stop(t0 + 0.12);
+      src.start(t0);
     } catch { /* no audio: the snap still shows */ }
     this.startRipple();
   }
@@ -664,7 +682,8 @@ export class PokzScene {
       const part = best?.part ?? (first ? this.partOf.get(first.object) : undefined);
       return part ? this.targetOf(part) : null;
     };
-    cv.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
+    cv.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; unlockAudio(); });
+    window.addEventListener("pointerdown", unlockAudio, { once: true });   // any first tap on the page (a SKU button, the shield button)
     cv.addEventListener("pointerup", (e) => {
       if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;   // it was a drag
       this.onPick(hit(e));
@@ -691,6 +710,7 @@ export class PokzScene {
     const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
+    this.camera.setViewOffset(w, h, w * VIEW_SHIFT, 0, w, h);   // the case sits left of center (see frame)
     this.camera.updateProjectionMatrix();
   }
 

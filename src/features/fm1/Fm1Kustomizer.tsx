@@ -12,6 +12,7 @@ import { firmwareById } from "@/data/firmwares.ts";
 import { FM1_FEATURES, FM1_PUBLIC_VIEW } from "@/data/fm1Features.ts";
 import { KnobStats } from "./KnobStats.tsx";
 import { RadialColorMenu } from "./RadialColorMenu.tsx";
+import { SwipePicker } from "@/components/ui/SwipePicker.tsx";
 import { GlitchSwap } from "@/components/ui/GlitchSwap.tsx";
 import { Confetti } from "@/components/ui/Confetti.tsx";
 import { playApplause, playFanfare } from "@/components/ui/celebrationSounds.ts";
@@ -627,7 +628,16 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
                         {kitUp ? "Show faceplate" : "Hide faceplate"}
                       </button>
                     )}
-                    {FACTORY_COLORS.filter((f) => f.id !== factory).map((f) => (
+                    {/* phone: 3 colors at a time with arrows (or a swipe), so the drawer stays low over the 3D view */}
+                    {typeof window !== "undefined" && window.innerWidth < 640 ? (
+                      <SwipePicker items={FACTORY_COLORS} current={Math.max(0, FACTORY_COLORS.findIndex((f) => f.id === factory))}
+                        onPick={(i) => setFactory(FACTORY_COLORS[i].id)} keyOf={(f) => f.id}
+                        render={(f, picked) => (
+                          <span title={f.name} className={`block w-10 h-10 rounded-md border-2 p-0.5 ${picked ? "border-accent" : "border-border"}`}>
+                            <span className="block w-full h-full rounded-sm" style={{ background: `linear-gradient(135deg, ${f.body} 55%, ${f.keys} 55%)` }} />
+                          </span>
+                        )} />
+                    ) : FACTORY_COLORS.filter((f) => f.id !== factory).map((f) => (
                       <button key={f.id} title={f.name} aria-label={f.name} onClick={() => setFactory(f.id)}
                         className="w-10 h-10 rounded-md border-2 border-border hover:border-accent cursor-pointer p-0.5 transition-colors">
                         <span className="block w-full h-full rounded-sm" style={{ background: `linear-gradient(135deg, ${f.body} 55%, ${f.keys} 55%)` }} />
