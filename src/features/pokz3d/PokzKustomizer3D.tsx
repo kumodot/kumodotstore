@@ -12,6 +12,7 @@ import { ThemeFilmstrip } from "@/components/ui/ThemeFilmstrip.tsx";
 import { GlitchTitle } from "@/components/ui/GlitchTitle.tsx";
 import { CodeOutput } from "@/features/kustomizer/components/CodeOutput.tsx";
 import { PokzThumb } from "@/features/kustomizer/components/PokzThumb.tsx";
+import type { PokzLook } from "@/features/kustomizer/components/PokzSilhouette.tsx";
 import { RadialColorMenu } from "@/features/fm1/RadialColorMenu.tsx";
 import { getSwatchStyle } from "@/features/kustomizer/utils/colorSystem.ts";
 import { POKZ_SKUS, type PokzSku } from "@/data/pokzModels.ts";
@@ -25,7 +26,7 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.2";
+const PROTO_VERSION = "1.3";
 const GLB = `${import.meta.env.BASE_URL}models/pokz/POKZ_site_v0.8.glb`;
 
 // Locked for now: the tabs follow the faceplate and a click on them edits the faceplate.
@@ -214,6 +215,11 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   // pads only: the order is just the legacy 16-pad code
   const code = padsOnly ? legacyCode(build.pads) : formatPokzCode({ ...withLinks(build, links), device: build.device || myPoId() });
   const legacy = legacyCode(build.pads);
+  // the pad themes are drawn on the current case: its faceplate, bezel, buttons and knobs
+  const thumbLook = (() => {
+    const b = withLinks(build, links);
+    return { face: b.faceplate, bezel: b.bezel, fn: FN_BUTTONS.map((k) => b.fn[k]) as PokzLook["fn"], play: b.play, knobs: [b.knob1, b.knob2] as [string, string] };
+  })();
   const theme = templates.find((t) => t.code === legacy)?.name ?? null;
 
   useEffect(() => {
@@ -411,7 +417,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
 
       {!padsLocked && <ThemeFilmstrip
         aspect="aspect-[3/4]"
-        items={templates.map((t) => ({ id: t.name, name: t.name, thumb: <PokzThumb code={t.code} />, removable: false }))}
+        items={templates.map((t) => ({ id: t.name, name: t.name, thumb: <PokzThumb code={t.code} look={thumbLook} />, removable: false }))}
         activeId={theme}
         onSelect={(id) => {
           const t = templates.find((x) => x.name === id);
