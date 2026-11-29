@@ -28,7 +28,7 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.13.0";
+const PROTO_VERSION = "1.13.1";
 // Studio PRINT LOOK sliders: [key, label, min, max, step]
 const LOOK_SLIDERS: [Exclude<keyof PrintLook, "knobLines">, string, number, number, number][] = [
   ["lines", "Lines strength", 0, 0.4, 0.01],
@@ -232,6 +232,15 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     const pinned = hdr && /sticky|fixed/.test(getComputedStyle(hdr).position) ? hdr.getBoundingClientRect().height : 0;
     const y = el.getBoundingClientRect().top + window.scrollY - pinned - (phone ? 0 : 8);
     if (Math.abs(window.scrollY - y) > 12) window.scrollTo({ top: y, behavior: "smooth" });
+  };
+  // picking a case puts its direct link in the address bar (#/kustomize?sku=pokz-01), ready to copy and send to a buyer.
+  // replaceState: no new history entry per click, and the page does not reload
+  const setUrlSku = (id: string) => {
+    const [path, q = ""] = window.location.hash.slice(1).split("?");
+    const p = new URLSearchParams(q);
+    if (p.get("sku") === id) return;
+    p.set("sku", id);
+    window.history.replaceState(window.history.state, "", `#${path || "/kustomize"}?${p.toString()}`);
   };
   const toEditorRef = useRef(toEditor);
   toEditorRef.current = toEditor;
@@ -467,7 +476,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
             <div ref={skuRow} className="flex flex-1 min-w-0 overflow-x-auto border border-border" role="tablist" aria-label="Case model">
               {shownSkus.filter((x) => showAllSkus || x.sku === skuId).map((x, i) => (
                 <button key={x.sku} role="tab" aria-selected={skuId === x.sku}
-                  onClick={() => { if (x.sku !== skuId) { setShieldOn(false); scene.current?.resetView(); scene.current?.dropIn(); } applySku(x); toSkuBar(); }}
+                  onClick={() => { if (x.sku !== skuId) { setShieldOn(false); scene.current?.resetView(); scene.current?.dropIn(); } applySku(x); setUrlSku(x.sku); toSkuBar(); }}
                   className={`ks flex-1 min-w-[5.5rem] px-1 py-2 sm:py-2.5 text-sm sm:text-lg whitespace-nowrap cursor-pointer transition-colors duration-200 ${i ? "border-l border-border" : ""}
                     ${skuId === x.sku ? "bg-accent text-surface" : "text-text-secondary hover:text-text-primary hover:bg-surface"} ${x.enabled ? "" : "opacity-50"}`}>
                   {x.name.replace(/\s*case$/i, "")}{!x.enabled && <span className="mono text-[10px] ml-1.5">OFF</span>}
