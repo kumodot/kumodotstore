@@ -28,7 +28,7 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.13.1";
+const PROTO_VERSION = "1.14.0";
 // Studio PRINT LOOK sliders: [key, label, min, max, step]
 const LOOK_SLIDERS: [Exclude<keyof PrintLook, "knobLines">, string, number, number, number][] = [
   ["lines", "Lines strength", 0, 0.4, 0.01],
@@ -188,7 +188,8 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   const [hidden, setHidden] = useState<string[]>([]);
   const [links, setLinks] = useState<Record<string, string>>({});
   const [shieldIncluded, setShieldIncluded] = useState(false);
-  const [knobsIncluded, setKnobsIncluded] = useState(false);   // knobs are an add-on (like the shield) unless the SKU says included   // follower part -> the part whose color it copies
+  const [knobsIncluded, setKnobsIncluded] = useState(false);
+  const [borrowed, setBorrowed] = useState<string[]>([]);   // Studio: parts of other models this SKU shows anyway   // knobs are an add-on (like the shield) unless the SKU says included   // follower part -> the part whose color it copies
   const [viewOnly, setViewOnly] = useState(false);
   const [skuEnabled, setSkuEnabled] = useState(true);
   const [skuName, setSkuName] = useState("");
@@ -303,9 +304,9 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     const shown = withLinks(preview ? targets.reduce((b, t) => withColor(b, t, preview), build) : build, links);
     s.setColors({ ...sceneColors(shown), ...(flick ?? {}) });
     s.setKnobs(build.knobs);
-    s.setVisibility(tagOf(build.model), hidden);
+    s.setVisibility(tagOf(build.model), hidden, borrowed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [build, preview, sel, affect, fnAffect, flick, loading, hidden, links]);
+  }, [build, preview, sel, affect, fnAffect, flick, loading, hidden, links, borrowed]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { scene.current?.select(targets); }, [sel, affect, fnAffect, loading]);
@@ -370,7 +371,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   const applySku = (x: PokzSku) => {
     const r = parsePokzCode(x.code);
     if (r.ok) setBuild((b) => ({ ...r.build, sku: x.sku, device: b.device }));
-    setSkuId(x.sku); setLocks(x.locks); setHidden(x.hidden); setViewOnly(x.viewOnly); setLinks(x.links ?? {}); setShieldIncluded(!!x.shieldIncluded); setKnobsIncluded(!!x.knobsIncluded);
+    setSkuId(x.sku); setLocks(x.locks); setHidden(x.hidden); setViewOnly(x.viewOnly); setLinks(x.links ?? {}); setShieldIncluded(!!x.shieldIncluded); setKnobsIncluded(!!x.knobsIncluded); setBorrowed(x.borrowed ?? []);
     setSkuEnabled(x.enabled); setSkuName(x.name); setSkuDraft(x.sku);
     setSel(null);
     try { sessionStorage.setItem(LAST_SKU, x.sku); } catch { /* no storage */ }
@@ -396,10 +397,11 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     if (asNew && skus.some((k) => k.sku === clean)) return setStudioMsg(`${clean} already exists: pick another id or update it.`);
     const entry: PokzSku = {
       sku: clean, name: skuName.trim() || clean, enabled: skuEnabled, viewOnly,
-      code: formatPokzCode({ ...withLinks(build, links), sku: clean }, true), locks: [...locks], hidden: [...hidden],
+      code: formatPokzCode({ ...withLinks(build, links), sku: clean }, true, borrowed), locks: [...locks], hidden: [...hidden],
       ...(Object.keys(links).length ? { links: { ...links } } : {}),
       ...(shieldIncluded ? { shieldIncluded: true } : {}),
       ...(knobsIncluded ? { knobsIncluded: true } : {}),
+      ...(borrowed.length ? { borrowed: [...borrowed] } : {}),
     };
     const list = asNew ? [...skus, entry] : skus.map((k) => (k.sku === clean ? entry : k));
     try { sessionStorage.setItem(LAST_SKU, clean); } catch { /* no storage */ }
@@ -707,7 +709,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                 <p className="mono text-text-muted mb-1">LINKED COLORS</p>
                 <p className="text-[11px] text-text-muted mb-1">A linked part always has the color of the part it follows (POKZ-01: bezel follows faceplate). Clicking it edits that part.</p>
                 <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-                  {[...LINKABLE, ...extras.filter((n) => onModel(n, tagOf(build.model)))].map((f) => (
+                  {[...LINKABLE, ...extras.filter((n) => onModel(n, tagOf(build.model)) || borrowed.includes(n))].map((f) => (
                     <label key={f} className="flex items-center justify-between gap-2 text-xs text-text-secondary">
                       <span className="font-mono truncate">{f}</span>
                       <select value={links[f] ?? ""} className="min-w-0 max-w-[60%] bg-surface-card border border-border text-text-primary text-xs p-1 cursor-pointer"
@@ -733,7 +735,28 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                     </label>
                   ))}
                 </div>
-                <p className="text-[11px] text-text-muted mt-1">Only this model's parts are listed: parts tagged for another model (_koii, _pokz02...) never show on it.</p>
+                <p className="text-[11px] text-text-muted mt-1">This model's parts. Parts tagged for another model are below.</p>
+                {/* a theme that mixes parts: borrow a part of another model for this SKU only. Check the 3D: it was modeled
+                    for its own case and may not sit right on this one */}
+                {optional.some((n) => !onModel(n, tagOf(build.model))) && (
+                  <>
+                    <p className="mono text-text-muted mt-3 mb-1">FROM OTHER MODELS (this SKU only)</p>
+                    <div className="grid grid-cols-2 gap-1">
+                      {optional.filter((n) => !onModel(n, tagOf(build.model))).map((n) => (
+                        <label key={n} className={`flex items-center gap-2 text-xs cursor-pointer ${borrowed.includes(n) ? "text-text-secondary" : "text-text-muted opacity-70"}`}>
+                          <input type="checkbox" checked={borrowed.includes(n) && !hidden.includes(n)} className="accent-[#FF5A1F]"
+                            onChange={(e) => {
+                              setBorrowed((x) => (e.target.checked ? [...new Set([...x, n])] : x.filter((y) => y !== n)));
+                              if (e.target.checked) setHidden((x) => x.filter((y) => y !== n));
+                            }} />
+                          <button type="button" disabled={!borrowed.includes(n)} onClick={(e) => { e.preventDefault(); setSel(LIST_TARGET[n] ?? n); }}
+                            className="font-mono text-left enabled:hover:text-accent enabled:cursor-pointer" title="Color this part">{n}</button>
+                        </label>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-text-muted mt-1">Modeled for another case: check in the 3D that it sits right before saving.</p>
+                  </>
+                )}
               </div>
 
               <div>

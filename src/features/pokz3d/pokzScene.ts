@@ -593,17 +593,19 @@ export class PokzScene {
     return (this.root?.children ?? []).map((o) => o.name).filter((n) => n && !skip(n));
   }
 
-  /** Show the parts of this model (nodes tagged for other models hide) minus the ones this SKU hides. */
-  setVisibility(model: ModelTag, hidden: string[] = []) {
+  /** Show the parts of this model (nodes tagged for other models hide) minus the ones this SKU hides. `borrowed`: parts of
+   *  other models this SKU shows anyway (a theme that mixes parts), with everything inside them. */
+  setVisibility(model: ModelTag, hidden: string[] = [], borrowed: string[] = []) {
+    const top = (o: THREE.Object3D) => { let t = o; while (t.parent && t.parent !== this.root) t = t.parent; return t.name; };
     this.root?.traverse((o) => {
       const tags = tagsOf(o.name);
-      if (tags.length) o.visible = tags.includes(model);
+      if (tags.length) o.visible = tags.includes(model) || borrowed.includes(top(o));
     });
     for (const o of this.root?.children ?? []) {
       if (HIDDEN.test(o.name) || ["LEVER", "KNOB_1", "shield_cover"].includes(o.name)) continue;
       const tags = tagsOf(o.name);
-      // a model part shows only on its models, and the SKU can still hide it
-      o.visible = (!tags.length || tags.includes(model)) && !hidden.includes(o.name);
+      // a model part shows only on its models (or when borrowed), and the SKU can still hide it
+      o.visible = (!tags.length || tags.includes(model) || borrowed.includes(o.name)) && !hidden.includes(o.name);
     }
   }
 

@@ -16,6 +16,8 @@ const HEAD = `// Pocket Operator SKUs, made in the Store Studio (3D Kustomizer, 
 // knobsIncluded: the knobs come with this product (picking a knob says KNOBS INCLUDED, else KNOBS OPTIONAL: an add-on,
 //   like the shield). Their colors still go in the order code (K=), so they print right when the buyer adds them.
 // hidden: GLB nodes (top level) that do not show on this SKU. Parts tagged for another model (_koii, _pokz02...) hide on their own.
+// borrowed: parts of other models (badge_jp_koii...) this SKU shows anyway (a theme that mixes parts). Set in the Studio,
+//   "From other models". They show, take colors and go in this SKU's code like the model's own parts.
 export interface PokzSku {
   sku: string;
   name: string;
@@ -27,6 +29,7 @@ export interface PokzSku {
   links?: Record<string, string>;
   shieldIncluded?: boolean;
   knobsIncluded?: boolean;
+  borrowed?: string[];
 }
 `;
 

@@ -81,7 +81,7 @@ function decode(raw: string) {
   const skuBuild = sku ? parsePokzCode(sku.code) : null;
   const extraSrc = Object.keys(b.extra).length ? b.extra : skuBuild && skuBuild.ok ? skuBuild.build.extra : {};
   const extra_parts = Object.entries(extraSrc)
-    .filter(([n]) => partOnModel(n, b.model) && !(sku?.hidden ?? []).includes(n))
+    .filter(([n]) => (partOnModel(n, b.model) || (sku?.borrowed ?? []).includes(n)) && !(sku?.hidden ?? []).includes(n))
     .map(([part, color]) => ({ part, color, color_name: colorName(color) }));
   return {
     ok: true,

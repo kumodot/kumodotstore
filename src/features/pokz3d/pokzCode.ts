@@ -114,14 +114,15 @@ function knobField(b: PokzBuild): string {
   return v.every((x) => x === "-") ? "-" : v.join("_");
 }
 
-/** The order code. `withExtras` adds the E field: only for the code a SKU is saved with (src/data/pokzModels.ts). */
-export function formatPokzCode(b: PokzBuild, withExtras = false): string {
+/** The order code. `withExtras` adds the E field: only for the code a SKU is saved with (src/data/pokzModels.ts).
+ *  `borrowed`: parts of other models that this SKU shows anyway (PokzSku.borrowed), kept in E like the model's own. */
+export function formatPokzCode(b: PokzBuild, withExtras = false, borrowed: string[] = []): string {
   const fnVals = FN_BUTTONS.map((k) => b.fn[k]);
   const fn = fnVals.every((v) => v === DEFAULTS.fn) ? "-" : fnVals.map((v) => d(v, DEFAULTS.fn)).join("_");
   // the shield is an Etsy option, not part of the order code: its slot is always "-" in orders (the SKU keeps its preview color)
   const caseVals = [d(b.faceplate, DEFAULTS.faceplate), d(b.back, DEFAULTS.back), withExtras ? d(b.shield, DEFAULTS.shield) : "-", d(b.bezel, DEFAULTS.bezel)];
   const cs = caseVals.every((v) => v === "-") ? "-" : caseVals.join("_");
-  const extra = Object.entries(b.extra).filter(([n]) => partOnModel(n, b.model));   // parts of other models never go in
+  const extra = Object.entries(b.extra).filter(([n]) => partOnModel(n, b.model) || borrowed.includes(n));   // other models' parts only when borrowed
   const body = [
     legacyCode(b.pads),
     PK_VERSION,
