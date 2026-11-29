@@ -26,7 +26,7 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.3";
+const PROTO_VERSION = "1.4.1";
 const GLB = `${import.meta.env.BASE_URL}models/pokz/POKZ_site_v0.8.glb`;
 
 // Locked for now: the tabs follow the faceplate and a click on them edits the faceplate.
@@ -152,10 +152,11 @@ function sceneColors(b: PokzBuild): Record<string, string> {
 }
 
 
-export function PokzKustomizer3D({ embedded = false, initialCode = null, startSku = null, onAddToCart, editMode = false }: {
+export function PokzKustomizer3D({ embedded = false, initialCode = null, startSku = null, startPadsOnly = false, onAddToCart, editMode = false }: {
   embedded?: boolean;                        // inside the Kustomizer page (it draws the title and the product cards)
   initialCode?: string | null;               // ?code= from the cart's "edit" link, or an old 2D code
   startSku?: string | null;                  // ?sku= (or the store product): open on that case, the other cases tucked away
+  startPadsOnly?: boolean;                   // ?mode=pads: open on "Pads only" (the 16 pads sold on their own)
   onAddToCart?: (code: string) => void;      // only when the page was opened for a store product
   editMode?: boolean;                        // editing a cart line: the button says Update
 } = {}) {
@@ -190,7 +191,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   const [codeIn, setCodeIn] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [padsOnly, setPadsOnly] = useState(false);   // the 16 pads sold on their own: the case is a gray ghost
+  const [padsOnly, setPadsOnly] = useState(startPadsOnly);   // the 16 pads sold on their own: the case is a gray ghost
   const [affect, setAffect] = useState<Affect>("single");
   const [flick, setFlick] = useState<Record<string, string> | null>(null);   // the shuffle after a change
   const [shieldOn, setShieldOn] = useState(false);
@@ -284,7 +285,8 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     const s = scene.current;
     if (!s) return;
     const rulesOn = !unlocked;
-    s.targetOf = targetFor(padsOnly, (t) => rulesOn && (viewOnly || locks.includes(lockKey(t)) || extras.includes(t)), links);
+    // pads only: the pads are the product, the case rules (locks, view only) do not apply to them
+    s.targetOf = targetFor(padsOnly, (t) => rulesOn && !padsOnly && (viewOnly || locks.includes(lockKey(t)) || extras.includes(t)), links);
     if (!loading) s.setPadsOnly(padsOnly);
   }, [padsOnly, loading, unlocked, viewOnly, locks, extras, links]);
 
@@ -347,11 +349,11 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   // products that use this Kustomizer: turned on in the Products tab ("3D Kustomizer")
   const products3d = PRODUCTS.filter((p) => p.kustomizer3d);
   const rules = !unlocked;                       // buyers (or the Studio previewing as a buyer) follow the SKU rules
-  const padsLocked = rules && (viewOnly || locks.includes("pads"));
+  const padsLocked = rules && !padsOnly && (viewOnly || locks.includes("pads"));
 
   const paint = (id: string) => {
     if (!targets.length) return;
-    if (rules && (viewOnly || targets.some((t) => locks.includes(lockKey(t)) || extras.includes(t)))) return;
+    if (rules && !padsOnly && (viewOnly || targets.some((t) => locks.includes(lockKey(t)) || extras.includes(t)))) return;
     setPreview(null);
     setBuild((b) => targets.reduce((n, t) => withColor(n, t, id), b));
     shuffle(targets);
@@ -384,7 +386,9 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     a.click();
   };
 
-  const shownLabel = hover ? partLabel(hover, build.knobs) : sel ? partLabel(sel, build.knobs) : "CLICK A PART";
+  // a view-only case: nothing to click, say so instead of "click a part"
+  const viewing = rules && !padsOnly && viewOnly;
+  const shownLabel = viewing ? "VIEW ONLY" : hover ? partLabel(hover, build.knobs) : sel ? partLabel(sel, build.knobs) : "CLICK A PART";
 
   return (
     <div className={embedded ? "" : "max-w-7xl 2xl:max-w-[1560px] mx-auto px-4 py-8"}>
@@ -653,7 +657,8 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
               </div>
               {!products3d.length && <p className="text-xs text-accent">Turn on "3D Kustomizer" on a product in the Products tab first.</p>}
               {skuId && (
-                <p className="text-[11px] text-text-muted break-all">Direct link: <span className="font-mono text-text-secondary select-all">https://store.kumodot.art/#/kustomize?sku={skuId}</span></p>
+                <p className="text-[11px] text-text-muted break-all">Direct link: <span className="font-mono text-text-secondary select-all">https://store.kumodot.art/#/kustomize?sku={skuId}</span>
+                  <br />Pads only: <span className="font-mono text-text-secondary select-all">https://store.kumodot.art/#/kustomize?sku={skuId}&amp;mode=pads</span></p>
               )}
               <p className="text-[11px] text-text-muted">Saves the colors you see, the locks and the parts that show for this product into src/data/pokzModels.ts. Publish from the Studio to put it live.</p>
             </section>

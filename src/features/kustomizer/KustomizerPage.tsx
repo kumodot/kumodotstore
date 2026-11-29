@@ -23,6 +23,17 @@ import { GlitchTitle } from "@/components/ui/GlitchTitle.tsx";
 import { isSoundOn, setSoundOn } from "@/utils/glitchSound.ts";
 import { KUSTOMIZER_PRODUCTS } from "@/data/kustomizerProducts.ts";
 import { offeredColors } from "@/data/colorAvailability.ts";
+import { POKZ_SKUS } from "@/data/pokzModels.ts";
+import { parsePokzCode, FN_BUTTONS } from "@/features/pokz3d/pokzCode.ts";
+import type { PokzLook } from "./components/PokzSilhouette.tsx";
+
+// the case looks of the live SKUs (POKZ-01, POKZ-02, KOII...): the Pocket Operator card cycles its themes on them
+const SKU_LOOKS: PokzLook[] = POKZ_SKUS.filter((k) => k.enabled).flatMap((k) => {
+  const r = parsePokzCode(k.code);
+  if (!r.ok) return [];
+  const b = r.build;
+  return [{ face: b.faceplate, bezel: b.bezel, fn: FN_BUTTONS.map((x) => b.fn[x]) as PokzLook["fn"], play: b.play, knobs: [b.knob1, b.knob2] }];
+});
 
 // three.js only loads when a buyer opens an FM1 kit, POKZ stays as light as before.
 const Fm1Kustomizer = lazy(() =>
@@ -162,7 +173,7 @@ export function KustomizerPage() {
     return out;
   })();
   const cardThumbs = (kind: string): ReactNode[] => kind === "grid"
-    ? templates.map((t) => <span key={t.name} className="block h-full aspect-[3/4] scale-[0.92]"><PokzThumb code={t.code} bare /></span>)
+    ? templates.map((t, i) => <span key={t.name} className="block h-full aspect-[3/4] scale-[0.92]"><PokzThumb code={t.code} bare look={SKU_LOOKS.length ? SKU_LOOKS[i % SKU_LOOKS.length] : undefined} /></span>)
     : kind === "fm1-knobs"
       ? knobFrames
       : FIXED_THEMES.map((t) => (
@@ -208,6 +219,7 @@ export function KustomizerPage() {
             embedded
             initialCode={editCode}
             startSku={searchParams.get("sku") ?? productId}
+            startPadsOnly={searchParams.get("mode") === "pads"}
             editMode={!!editLineId}
             onAddToCart={product ? (code) => {
               if (editLineId) {
