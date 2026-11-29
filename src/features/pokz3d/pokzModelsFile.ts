@@ -1,5 +1,6 @@
 // Writes src/data/pokzModels.ts: the Pocket Operator SKUs made in the 3D Kustomizer's Studio panel.
 import type { PokzSku } from "@/data/pokzModels.ts";
+import type { PrintLook } from "@/data/pokzLook.ts";
 import { studioWrite } from "@/features/admin/studioApi.ts";
 
 const HEAD = `// Pocket Operator SKUs, made in the Store Studio (3D Kustomizer, Studio panel). Each one is a button on top of the
@@ -32,3 +33,27 @@ export function pokzModelsTs(list: PokzSku[]): string {
 }
 
 export const savePokzSkus = (list: PokzSku[]) => studioWrite("pokzModels.ts", pokzModelsTs(list));
+
+const LOOK_HEAD = `// Print-lines look of the Pocket Operator 3D Kustomizer, set in the Store Studio (3D Kustomizer, Studio panel, PRINT LOOK).
+// Applies to every case part of every POKZ model (not the Pocket Operator itself, not the shield or the LEDs).
+//
+// lines: strength of the print-lines bump (0 = off).
+// caseLineMm: distance between lines on the case (diagonal, like the shield).
+// buttonLineMm: distance between lines on the pads, function keys and play (horizontal).
+// knobLines / knobLineMm: rings around the knobs and the lever (a cylinder projection).
+// roughness / specular: the shine of the case parts.
+export interface PrintLook {
+  lines: number;
+  caseLineMm: number;
+  buttonLineMm: number;
+  knobLines: boolean;
+  knobLineMm: number;
+  roughness: number;
+  specular: number;
+}
+
+`;
+
+/** Writes src/data/pokzLook.ts (PRINT LOOK in the Studio panel). */
+export const savePrintLook = (look: PrintLook) =>
+  studioWrite("pokzLook.ts", `${LOOK_HEAD}export const POKZ_PRINT_LOOK: PrintLook = ${JSON.stringify(look)};\n`);

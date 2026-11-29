@@ -17,7 +17,8 @@ import type { PokzLook } from "@/features/kustomizer/components/PokzSilhouette.t
 import { RadialColorMenu } from "@/features/fm1/RadialColorMenu.tsx";
 import { getSwatchStyle } from "@/features/kustomizer/utils/colorSystem.ts";
 import { POKZ_SKUS, type PokzSku } from "@/data/pokzModels.ts";
-import { savePokzSkus } from "./pokzModelsFile.ts";
+import { savePokzSkus, savePrintLook } from "./pokzModelsFile.ts";
+import { POKZ_PRINT_LOOK, type PrintLook } from "@/data/pokzLook.ts";
 import { setFlash, takeFlash } from "@/features/admin/studioFlash.ts";
 import { PRODUCTS } from "@/data/products.ts";
 import { POKZ_DEVICES, DEFAULT_DEVICE } from "@/data/pokzDevices.ts";
@@ -27,7 +28,16 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.8.1";
+const PROTO_VERSION = "1.11.2";
+// Studio PRINT LOOK sliders: [key, label, min, max, step]
+const LOOK_SLIDERS: [Exclude<keyof PrintLook, "knobLines">, string, number, number, number][] = [
+  ["lines", "Lines strength", 0, 0.4, 0.01],
+  ["caseLineMm", "Case line mm", 0.1, 1.5, 0.05],
+  ["buttonLineMm", "Button line mm", 0.05, 1, 0.05],
+  ["knobLineMm", "Knob ring mm", 0.05, 1, 0.05],
+  ["roughness", "Roughness", 0.1, 1, 0.01],
+  ["specular", "Specular", 0, 1, 0.005],
+];
 const GLB = `${import.meta.env.BASE_URL}models/pokz/POKZ_site_v0.8.glb`;
 
 // Locked for now: the tabs follow the faceplate and a click on them edits the faceplate.
@@ -66,7 +76,10 @@ const LOCKS: [string, string][] = [
 ];
 const lockKey = (t: string) => (t.startsWith("pad_") ? "pads" : t.startsWith("btn_") && t !== "btn_play" ? "fn" : t);
 const LAST_SKU = "pokz3d_last_sku";
-const MY_PO = "kumodot_pokz_my_po";   // the buyer's Pocket Operator, remembered in this browser
+const MY_PO = "kumodot_pokz_my_po";
+// UX rule: controls never move under the finger. The model name has a fixed width (the longest name), so the tab and
+// its arrows keep their place while you step through the models.
+const PO_NAME_CH = Math.max(...POKZ_DEVICES.map((d) => d.name.length));   // the buyer's Pocket Operator, remembered in this browser
 const screenUrls = (id: string) => ["jpg", "png", "webp"].map((x) => `${import.meta.env.BASE_URL}models/pokz/screens/${id}.${x}`);
 // a click on a name in the Studio "parts that show" list edits this target
 const LIST_TARGET: Record<string, string> = { KNOB: "knob2", tab_top: "FACEPLATE", tab_bottom: "FACEPLATE" };
@@ -210,6 +223,8 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   const toEditorRef = useRef(toEditor);
   toEditorRef.current = toEditor;
   const scene = useRef<PokzScene | null>(null);
+  const [printLook, setPrintLook] = useState<PrintLook>(POKZ_PRINT_LOOK);   // Studio: live print-lines look
+  const changeLook = (l: PrintLook) => { setPrintLook(l); scene.current?.setPrintLook(l); };
 
   const all = colorsStore.getColors();
   const palette = useMemo(() => offeredColors("pokz", all), [all]);
@@ -244,12 +259,18 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
       if (shieldRef.current) { setShieldOn(false); return; }   // editing needs the shield out of the way
       setSel(t);
       if (t) toEditorRef.current();
+      // editing the keys (pads, function buttons, play): zoom to the case top view
+      if (t && (t.startsWith("pad_") || t.startsWith("btn_"))) scene.current?.focusKeys();
+      else if (t) scene.current?.focusPart([t]);   // any other part: it becomes the orbit pivot (like the FM1)
     };
     s.onHover = setHover;
     scene.current = s;
     if (import.meta.env.DEV) (window as unknown as { __pokz?: PokzScene }).__pokz = s;   // Studio debugging
     // the prototype shows POKZ-02 until the model picker (POKZ-01, POKZ-02, KOII) comes with the Studio models
-    s.load(GLB).then(() => { setOptional(s.optionalParts()); setExtras(s.extraParts); setLoading(false); }).catch(() => setMsg("Could not load the 3D model."));
+    s.load(GLB).then(() => {
+      setOptional(s.optionalParts()); setExtras(s.extraParts); setLoading(false);
+      s.preloadScreens(POKZ_DEVICES.map((d) => screenUrls(d.id)));
+    }).catch(() => setMsg("Could not load the 3D model."));
     return () => { s.dispose(); scene.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -309,8 +330,12 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   const phone = typeof window !== "undefined" && window.innerWidth < 640;
   const swipeX = useRef(0);
   const swipeUsed = useRef(false);
+  const poLabel = useRef<HTMLSpanElement>(null);
   const stepPo = (dir: number) => {
     const i = POKZ_DEVICES.findIndex((d) => d.id === po.id);
+    // the name slides in from the side it came from (no jump)
+    poLabel.current?.animate?.([{ transform: `translateX(${dir * 24}px)`, opacity: 0.3 }, { transform: "translateX(0)", opacity: 1 }],
+      { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
     pickPo(POKZ_DEVICES[(i + dir + POKZ_DEVICES.length) % POKZ_DEVICES.length].id);
   };
   const pickPo = (id: string) => {
@@ -502,10 +527,13 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                         <path d="M0 32 C16 32 18 1 34 1 L156 1 C172 1 174 32 190 32 Z" fill="rgba(13,13,12,0.45)" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
                       </svg>
                       <span className="relative flex h-full items-center justify-center gap-2 pt-0.5 whitespace-nowrap">
-                        {phone && <span className="text-accent text-xl font-bold leading-none mr-1">‹</span>}
+                        {/* arrows on the tab while it is closed; open, the drawer has its own arrows around the models */}
+                        {(phone || !poOpen) && <span role="button" aria-label="Previous model" className="text-accent text-xl font-bold leading-none mr-1 px-1 hover:text-white"
+                          onClick={(e) => { e.stopPropagation(); stepPo(-1); }}>‹</span>}
                         <span className="w-4 h-4 rounded-full border border-white/40" style={{ background: po.accent }} />
-                        <span className="mono text-[10px] tracking-wider text-white/55 group-hover:text-white/80">{phone ? "" : "YOUR P.O. MODEL · "}<span className="text-white/85">{po.name}</span></span>
-                        {phone && <span className="text-accent text-xl font-bold leading-none ml-1">›</span>}
+                        <span className="mono text-[10px] tracking-wider text-white/55 group-hover:text-white/80">{phone ? "" : "YOUR P.O. MODEL · "}<span ref={poLabel} className="inline-block text-white/85 text-center" style={{ width: `${PO_NAME_CH}ch` }}>{po.name}</span></span>
+                        {(phone || !poOpen) && <span role="button" aria-label="Next model" className="text-accent text-xl font-bold leading-none ml-1 px-1 hover:text-white"
+                          onClick={(e) => { e.stopPropagation(); stepPo(1); }}>›</span>}
                       </span>
                     </button>
                   </div>
@@ -514,7 +542,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                     <SwipePicker items={POKZ_DEVICES} current={Math.max(0, POKZ_DEVICES.findIndex((d) => d.id === po.id))}
                       onPick={(i) => pickPo(POKZ_DEVICES[i].id)} keyOf={(d) => d.id}
                       render={(d, picked) => (
-                        <span className={`flex items-center gap-1.5 px-2 min-h-8 border text-[11px] whitespace-nowrap ${picked ? "border-accent text-accent" : "border-border-light text-text-primary hover:border-accent"}`}>
+                        <span style={{ width: `${PO_NAME_CH + 4}ch` }} className={`flex items-center justify-center gap-1.5 px-2 min-h-8 border text-[11px] whitespace-nowrap mono ${picked ? "border-accent text-accent" : "border-border-light text-text-primary hover:border-accent"}`}>
                           <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: d.accent }} />
                           {d.name}{d.special && <span className="text-text-muted">★</span>}
                         </span>
@@ -662,6 +690,31 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                   ))}
                 </div>
                 <p className="text-[11px] text-text-muted mt-1">Only this model's parts are listed: parts tagged for another model (_koii, _pokz02...) never show on it.</p>
+              </div>
+
+              <div>
+                <p className="mono text-text-muted mb-1">PRINT LOOK (all POKZ models)</p>
+                <div className="grid grid-cols-[120px_1fr_48px] gap-x-2 gap-y-1 items-center">
+                  {LOOK_SLIDERS.map(([k, l, min, max, step]) => (
+                    <label key={k} className="contents text-xs text-text-secondary">
+                      <span>{l}</span>
+                      <input type="range" min={min} max={max} step={step} value={printLook[k]} className="accent-[#FF5A1F]"
+                        onChange={(e) => changeLook({ ...printLook, [k]: Number(e.target.value) })} />
+                      <span className="font-mono text-right">{+printLook[k].toFixed(3)}</span>
+                    </label>
+                  ))}
+                </div>
+                <label className="flex items-center gap-2 text-xs text-text-secondary mt-1 cursor-pointer">
+                  <input type="checkbox" checked={printLook.knobLines} className="accent-[#FF5A1F]"
+                    onChange={(e) => changeLook({ ...printLook, knobLines: e.target.checked })} />
+                  Rings on knobs and lever
+                </label>
+                <div className="flex gap-2 mt-2">
+                  <button onClick={async () => setStudioMsg((await savePrintLook(printLook)) ? "Print look saved (src/data/pokzLook.ts)." : "Could not save: is the Studio (local dev server) running?")}
+                    className="px-3 py-1.5 border border-accent text-accent text-xs cursor-pointer hover:bg-accent hover:text-surface">Save look</button>
+                  <button onClick={() => changeLook(POKZ_PRINT_LOOK)}
+                    className="px-3 py-1.5 border border-border text-text-secondary text-xs cursor-pointer hover:border-accent">Back to saved</button>
+                </div>
               </div>
 
               <div className="grid grid-cols-[110px_1fr] gap-2 items-center">

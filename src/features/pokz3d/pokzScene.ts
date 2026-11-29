@@ -4,7 +4,9 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { KnobConfig } from "./pokzCode.ts";
+import { POKZ_PRINT_LOOK, type PrintLook } from "@/data/pokzLook.ts";
 
 /** The parts that get their own material. Everything else in the GLB keeps its exported material. */
 export const PAD_PARTS = Array.from({ length: 16 }, (_, i) => `pad_${String(i + 1).padStart(2, "0")}`);
@@ -26,6 +28,71 @@ export type ModelTag = (typeof MODEL_TAGS)[number];
 // parts of the Pocket Operator that follow the buyer's PO model (YOUR POCKET OPERATOR): never picked, never black
 const DEVICE_LOOK = ["device_color", "device_screen"];
 const VIEW_SHIFT = 0.14;
+// Smooth the shield's normals across edges up to this angle, so its bevels read soft. 0 = off (exported normals).
+const SHIELD_SMOOTH_DEG = 50;
+// Same for the pad LEDs: they came out faceted.
+const LED_SMOOTH_DEG = 60;
+// Printed look on the shield (not acrylic or glass): a very light normal map of diagonal print lines projected from the top.
+// 0 = off. PRINT_LINE_MM: distance between two lines.
+const SHIELD_LINES_STRENGTH = 0.1;
+const PRINT_LINE_MM = 0.6;
+// The print lines on the case parts (not the device) are set in the Studio panel (PRINT LOOK, src/data/pokzLook.ts):
+// one top projection for every part so the lines run across parts, diagonal on the case, horizontal on the buttons,
+// rings (a cylinder projection) on the knobs and the lever.
+
+/** A tileable normal map of diagonal ridges (16 per tile), drawn on a canvas. */
+function printLinesNormalMap(horizontal = false, lines = 16): THREE.CanvasTexture {
+  const N = 256;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = N;
+  const g = cv.getContext("2d")!;
+  const img = g.createImageData(N, N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    // height = rounded ridges along the diagonal; the normal tilts with its slope
+    const t = ((horizontal ? y : x + y) / N) * lines * Math.PI * 2;
+    const slope = Math.cos(t);                         // d(height)/d(x+y), same for x and y
+    const nx = horizontal ? 0 : -slope * 0.5, ny = horizontal ? -slope * 0.7 : -slope * 0.5, nz = 1;
+    const l = Math.hypot(nx, ny, nz);
+    const i = (y * N + x) * 4;
+    img.data[i] = ((nx / l) * 0.5 + 0.5) * 255;
+    img.data[i + 1] = ((ny / l) * 0.5 + 0.5) * 255;
+    img.data[i + 2] = ((nz / l) * 0.5 + 0.5) * 255;
+    img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+/** UVs projected from the top (the X/Z plane of the mesh, in mm): one tile every `tileMm`. */
+function topProjectedUVs(geo: THREE.BufferGeometry, tileMm: number) {
+  const pos = geo.getAttribute("position");
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) { uv[i * 2] = pos.getX(i) / tileMm; uv[i * 2 + 1] = pos.getZ(i) / tileMm; }
+  geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+}
+
+/** UVs in mm, in the space of `root` so every mesh shares one projection (lines continue across parts). The line spacing
+ *  is the texture's repeat. "top": projected from above. "cyl": around the part's vertical axis (u = arc length, v = height),
+ *  so horizontal lines become rings on knobs. */
+function sharedUVs(mesh: THREE.Mesh, root: THREE.Object3D, mode: "top" | "cyl") {
+  root.updateMatrixWorld(true);
+  const rel = new THREE.Matrix4().copy(root.matrixWorld).invert().multiply(mesh.matrixWorld);
+  const geo = mesh.geometry.clone();                  // geometry can be shared by copies (second knob), each needs its own UVs
+  const pos = geo.getAttribute("position");
+  const pts = Array.from({ length: pos.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(rel));
+  const uv = new Float32Array(pos.count * 2);
+  if (mode === "top") {
+    pts.forEach((v, i) => { uv[i * 2] = v.x; uv[i * 2 + 1] = v.z; });
+  } else {
+    const c = new THREE.Box3().setFromPoints(pts).getCenter(new THREE.Vector3());
+    const r = pts.reduce((a, v) => a + Math.hypot(v.x - c.x, v.z - c.z), 0) / Math.max(1, pts.length);
+    pts.forEach((v, i) => { uv[i * 2] = Math.atan2(v.z - c.z, v.x - c.x) * r; uv[i * 2 + 1] = v.y; });
+  }
+  geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  mesh.geometry = geo;
+}
 
 // One audio context for the snap sounds, unlocked by the first touch: phone browsers only let sound start inside a tap,
 // and the snap plays later (at the end of an animation), so a context made there stayed silent.
@@ -113,6 +180,7 @@ export class PokzScene {
   // the screen glows on its own (a lit LCD): unlit, a dark green-gray until a capture is loaded
   private screenMat = new THREE.MeshBasicMaterial({ color: 0x1b201d });
   private screens = new Map<string, THREE.Texture | null>();
+  private screenFade = -1;                           // 0..1 while a new screen lights up
   /** Top-level GLB parts outside the fixed list that still get their own color (badges, masks...). */
   extraParts: string[] = [];
   private origMat = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
@@ -132,6 +200,9 @@ export class PokzScene {
   private rippleT = -1;
   private lastT = performance.now();
   private dropT = -1;
+  private editing = false;
+  private shieldUp = false;                          // the shield is (partly) on the case
+  private lastColors: Record<string, string> = {};                           // a part is selected: no idle spin
   private home: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;   // the framed start view
   private camTween: { from: THREE.Vector3; to: THREE.Vector3; ft: THREE.Vector3; tt: THREE.Vector3; t: number } | null = null;                                // a new SKU: the case drops into frame (0 -> 1), -1 = idle
   /** Which edit target a clicked part belongs to (locked parts hand the click to the part that drives them). */
@@ -201,8 +272,11 @@ export class PokzScene {
       this.controls.autoRotate = false;
       window.clearTimeout(this.resumeTimer);
     });
+    // after the buyer turns the case and lets go, it starts spinning slowly again after a few idle seconds,
+    // but never while a part is being edited (the keys must stay still under the finger)
     this.controls.addEventListener("end", () => {
       window.clearTimeout(this.resumeTimer);
+      this.resumeTimer = window.setTimeout(() => { if (!this.editing) this.controls.autoRotate = true; }, 4000);
     });
 
     this.resizeObs = new ResizeObserver(() => this.resize());
@@ -276,30 +350,30 @@ export class PokzScene {
       }
       const part = partName(p);
       if (!this.mats[part]) {
-        const m = new THREE.MeshPhysicalMaterial({ color: 0x888888, roughness: 0.62, metalness: 0, specularIntensity: 0.35 });
+        const m = new THREE.MeshPhysicalMaterial({ color: 0x888888, roughness: POKZ_PRINT_LOOK.roughness, metalness: 0, specularIntensity: POKZ_PRINT_LOOK.specular });
         const orig = [mesh.material].flat()[0] as THREE.MeshStandardMaterial | undefined;
         if (this.extraParts.includes(part) && orig?.color) m.color.copy(orig.color);
         if (part === "pads_led") {
           // clear and metallic, with crisp reflections from the fake studio HDR
           m.envMap = this.glossEnv;
-          m.envMapIntensity = 1.4;
+          m.envMapIntensity = 2.0;           // was 1.4, more shine
           m.metalness = 0.5;
           m.clearcoat = 1;
-          m.clearcoatRoughness = 0.06;
+          m.clearcoatRoughness = 0.03;
           m.specularIntensity = 1;
         }
         if (part === "shield_cover") {
           // frosted see-through plastic: real transmission, its roughness blurs what is behind it
           m.envMap = this.glossEnv;
-          m.envMapIntensity = 1.2;
-          m.transmission = 1;
+          m.envMapIntensity = 2.0;           // stronger studio reflections on the shell
+          m.transmission = 0.75;             // see-through and milky (0.55 hid the pads, full transmission showed the dark background)
           m.thickness = 1.6;                 // mm, the model is in mm
           m.ior = 1.5;
-          m.attenuationDistance = 6;
+          m.attenuationDistance = 20;
           m.clearcoat = 1;
-          m.clearcoatRoughness = 0.08;
+          m.clearcoatRoughness = 0.04;       // the glossy coat keeps the reflections sharp while the body blurs what is under it
           m.specularIntensity = 1;
-          m.side = THREE.DoubleSide;
+          m.side = THREE.FrontSide;          // DoubleSide drew the inner ribs' back faces, sharp, through the shell
         }
         this.mats[part] = m;
       }
@@ -308,6 +382,14 @@ export class PokzScene {
       this.partOf.set(mesh, part);
     });
 
+    // print lines: UVs for every case part (the maps themselves are put on by setPrintLook)
+    for (const mesh of this.partMeshes) {
+      const part = this.partOf.get(mesh)!;
+      if (part === "pads_led" && LED_SMOOTH_DEG > 0) mesh.geometry = toCreasedNormals(mesh.geometry, THREE.MathUtils.degToRad(LED_SMOOTH_DEG));
+      if (part === "shield_cover" || part === "pads_led") continue;   // the shield has its own setup, LEDs stay clear
+      sharedUVs(mesh, root, KNOB_PARTS.includes(part) ? "cyl" : "top");
+    }
+    this.setPrintLook(this.printLook);
     root.traverse((o) => { if ((o as THREE.Mesh).isMesh) this.origMat.set(o as THREE.Mesh, (o as THREE.Mesh).material); });
     this.scene.add(root);
     this.root = root;
@@ -324,6 +406,31 @@ export class PokzScene {
       this.shieldLift.copy(up);
       this.shieldLen = size.y * 2.2 + 0.02;
       sh.visible = false;
+      // Only the outer face of the shell should show (with the blurred case under it). A depth-only copy of the shell is
+      // drawn first, so its inner ribs fail the depth test and vanish. It is skipped while three.js renders what the
+      // shell sees through (the transmission pass), or the case under it would disappear from that picture too.
+      const prepass = new THREE.MeshBasicMaterial({ colorWrite: false });
+      const sm = this.mats.shield_cover;
+      if (sm && SHIELD_LINES_STRENGTH > 0) {
+        const nm = printLinesNormalMap();
+        sm.normalMap = nm;
+        sm.normalScale.setScalar(SHIELD_LINES_STRENGTH);
+        sm.clearcoatNormalMap = nm;                       // the lines show in the glossy reflections too
+        sm.clearcoatNormalScale.setScalar(SHIELD_LINES_STRENGTH);
+        sm.needsUpdate = true;
+      }
+      const shells: THREE.Mesh[] = [];
+      sh.traverse((o) => { if ((o as THREE.Mesh).isMesh && this.partOf.get(o) === "shield_cover") shells.push(o as THREE.Mesh); });
+      for (const mesh of shells) {
+        if (SHIELD_SMOOTH_DEG > 0) mesh.geometry = toCreasedNormals(mesh.geometry, THREE.MathUtils.degToRad(SHIELD_SMOOTH_DEG));
+        if (SHIELD_LINES_STRENGTH > 0) topProjectedUVs(mesh.geometry, PRINT_LINE_MM * 16);
+        const d = new THREE.Mesh(mesh.geometry, prepass);
+        d.name = "shield_depth";
+        d.renderOrder = -2;
+        d.raycast = () => {};
+        d.onBeforeRender = (r) => { prepass.depthWrite = r.getRenderTarget() === null; };
+        mesh.add(d);
+      }
     }
   }
 
@@ -365,8 +472,37 @@ export class PokzScene {
     this.home = { pos: this.camera.position.clone(), target: center.clone() };
   }
 
+  private printLook: PrintLook = { ...POKZ_PRINT_LOOK };
+  private lineMaps: { diag: THREE.Texture; horiz: THREE.Texture; rings: THREE.Texture } | null = null;
+
+  /** Print lines and shine of the case parts (Studio, PRINT LOOK). Safe to call again with new values. */
+  setPrintLook(look: PrintLook) {
+    this.printLook = { ...look };
+    if (!this.lineMaps) {
+      const diag = printLinesNormalMap(), horiz = printLinesNormalMap(true), rings = horiz.clone();
+      rings.needsUpdate = true;
+      this.lineMaps = { diag, horiz, rings };
+    }
+    const { diag, horiz, rings } = this.lineMaps;
+    // UVs are in mm and one tile holds 16 lines, so the repeat sets the distance between lines
+    diag.repeat.setScalar(1 / (16 * Math.max(0.05, look.caseLineMm)));
+    horiz.repeat.setScalar(1 / (16 * Math.max(0.05, look.buttonLineMm)));
+    rings.repeat.setScalar(1 / (16 * Math.max(0.05, look.knobLineMm)));
+    const buttons = [...PAD_PARTS, ...FN_PARTS, "btn_play"];
+    for (const [part, m] of Object.entries(this.mats)) {
+      if (part === "shield_cover" || part === "pads_led") continue;
+      const knob = KNOB_PARTS.includes(part);
+      const map = look.lines <= 0 || (knob && !look.knobLines) ? null : knob ? rings : buttons.includes(part) ? horiz : diag;
+      if (m.normalMap !== map) { m.normalMap = map; m.needsUpdate = true; }
+      m.normalScale.setScalar(look.lines);
+      m.roughness = look.roughness;
+      m.specularIntensity = look.specular;
+    }
+  }
+
   /** Colors per part (tabs included). */
   setColors(colors: Record<string, string>) {
+    this.lastColors = colors;
     for (const [part, id] of Object.entries(colors)) {
       const m = this.mats[part];
       if (!m) continue;
@@ -378,17 +514,27 @@ export class PokzScene {
       const shield = part === "shield_cover";
       const led = part === "pads_led";
       if (led) m.color.lerp(new THREE.Color(1, 1, 1), 0.2);   // LEDs are always a light translucent
-      const t = shield || led || this.colorOf.translucent(id);
+      // while the shield is on, the see-through parts under it (LEDs, translucent pads) render as solid: the shield's blur
+      // only sees solid parts, and see-through ones were drawn sharp on top of it
+      const t = shield || (!this.shieldUp && (led || this.colorOf.translucent(id)));
       if (m.transparent !== t) m.needsUpdate = true;
       m.transparent = t;
       m.opacity = shield ? 0.95 : led ? 0.62 : t ? 0.69 : 1;
       m.depthWrite = !t;
-      m.roughness = shield ? 0.32 : led ? 0.12 : 0.62;
-      if (shield) m.attenuationColor.copy(m.color);
+      m.roughness = shield ? 0.4 : led ? 0.12 : this.printLook.roughness;
+      if (shield) {
+        const tint = m.color.clone();
+        m.color.lerp(new THREE.Color(1, 1, 1), 0.1);    // milky plastic tinted by its color (full orange darkened everything, 0.5 washed it out)
+        m.attenuationColor.copy(tint).lerp(new THREE.Color(1, 1, 1), 0.2);
+        m.emissive.copy(m.color).multiplyScalar(0.1);   // a little glow of its own: brighter, never black  // a touch of its own light so it never reads as black
+      }
       m.userData.led = led;
     }
     const bat = this.mats.logo_bat, onShield = this.mats.logo_shield;
     if (bat && onShield) onShield.color.copy(bat.color);   // the shield logo follows the battery logo
+    // ...except on the orange shield, where the logo is printed dark gray
+    const shieldId = colors.shield_cover ?? this.lastColors.shield_cover;
+    if (onShield && shieldId === "TO") onShield.color.set(this.colorOf.hex("DG"));
     this.glow();
   }
 
@@ -408,9 +554,10 @@ export class PokzScene {
     this.accentMat.color.set(accent);
     const key = screenUrls.join("|");
     const show = (t: THREE.Texture | null) => {
+      if (this.screenMat.map === t) return;
       this.screenMat.map = t;
-      this.screenMat.color.set(t ? 0xffffff : 0x1b201d);
       this.screenMat.needsUpdate = true;
+      this.screenFade = 0;                     // the new screen lights up from dim (like switching the PO on), no hard cut
     };
     if (this.screens.has(key)) return show(this.screens.get(key) ?? null);
     const tryNext = (i: number) => {
@@ -423,6 +570,20 @@ export class PokzScene {
       }, undefined, () => tryNext(i + 1));
     };
     tryNext(0);
+  }
+
+  /** Load every screen picture ahead, so switching models never waits on a download. */
+  preloadScreens(lists: string[][]) {
+    for (const urls of lists) {
+      const key = urls.join("|");
+      if (this.screens.has(key)) continue;
+      const tryNext = (i: number) => {
+        if (i >= urls.length) { this.screens.set(key, null); return; }
+        new THREE.TextureLoader().load(urls[i], (t) => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; this.screens.set(key, t); },
+          undefined, () => tryNext(i + 1));
+      };
+      tryNext(0);
+    }
   }
 
   /** Top-level GLB parts that a SKU can show or hide (not the pads and buttons, not the shield or the lever: those have their own rules). */
@@ -474,7 +635,11 @@ export class PokzScene {
     this.spins = this.spins.filter((s) => s.t < 1);
   }
 
-  select(targets: string[]) { this.selected = targets; }
+  select(targets: string[]) {
+    this.selected = targets;
+    this.editing = targets.length > 0;
+    if (this.editing) { this.controls.autoRotate = false; window.clearTimeout(this.resumeTimer); }
+  }
 
   /** Drop the shield onto the case (on) or send it up and away (off). */
   setShield(on: boolean) { this.shieldGoal = on ? 1 : 0; }
@@ -487,6 +652,13 @@ export class PokzScene {
     this.stepSpins(dt);
     this.stepDrop(dt);
     this.stepCam(dt);
+    if (this.screenFade >= 0) {
+      this.screenFade = Math.min(1, this.screenFade + dt / 0.35);
+      const k = 0.15 + 0.85 * this.screenFade * this.screenFade;
+      if (this.screenMat.map) this.screenMat.color.setScalar(k);
+      else this.screenMat.color.set(0x1b201d).multiplyScalar(0.4 + 0.6 * this.screenFade);
+      if (this.screenFade >= 1) this.screenFade = -1;
+    }
     const sh = this.shieldNode;
     if (!sh) return;
     const coming = this.shieldGoal === 1;
@@ -509,12 +681,47 @@ export class PokzScene {
       f = u * u * (3 - 2 * u);
     }
     sh.visible = q > 0.001;
+    const up = q > 0.001;
+    if (up !== this.shieldUp) { this.shieldUp = up; this.setColors(this.lastColors); }
     sh.position.copy(this.shieldBase).addScaledVector(this.shieldLift, f);
     sh.traverse((o) => { o.userData.box = undefined; });
     const m = this.mats.shield_cover;
     if (m) m.opacity = 0.95 * Math.min(1, q * 4);
     const logo = this.mats.logo_shield;   // fades in with the shield
     if (logo) { logo.transparent = q < 1; logo.opacity = Math.min(1, q * 4); }
+  }
+
+  /** Editing the keys: glide to a straight top view where the case plastic (FACEPLATE) just fits the canvas from
+   *  top to bottom, so the keys are big and easy to hit. Stays there (no spin) until the view is reset or dragged. */
+  focusKeys() {
+    const fp = this.root?.getObjectByName("FACEPLATE");
+    if (!fp) return;
+    const box = new THREE.Box3().setFromObject(fp);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const dist = Math.max((size.z * 1.02) / 2 / tan, (size.x * 1.05) / 2 / (tan * this.camera.aspect * (1 - 2 * VIEW_SHIFT))) + size.y / 2;
+    const to = center.clone().add(new THREE.Vector3(0, 1, 0.08).normalize().multiplyScalar(dist));
+    if (to.distanceTo(this.camera.position) < 0.002 && center.distanceTo(this.controls.target) < 0.002) return;   // already there
+    this.controls.autoRotate = false;
+    window.clearTimeout(this.resumeTimer);
+    this.camTween = { from: this.camera.position.clone(), to, ft: this.controls.target.clone(), tt: center, t: 0 };
+  }
+
+  /** Like the FM1: the selected part becomes the pivot of the orbit. The camera keeps its angle and distance and slides
+   *  with the pivot, so the view does not jump. (Keys use focusKeys: their pivot is the case, so the framing holds.) */
+  focusPart(targets: string[]) {
+    const want = new Set(targets);
+    const box = new THREE.Box3();
+    for (const m of this.partMeshes) {
+      const t = this.targetOf(this.partOf.get(m)!);
+      if (t && want.has(t) && shown(m)) box.union(new THREE.Box3().setFromObject(m));
+    }
+    if (box.isEmpty()) return;
+    const c = box.getCenter(new THREE.Vector3());
+    const shift = c.clone().sub(this.controls.target);
+    if (shift.length() < 0.0005) return;
+    this.camTween = { from: this.camera.position.clone(), to: this.camera.position.clone().add(shift), ft: this.controls.target.clone(), tt: c, t: 0 };
   }
 
   /** Glide the camera back to the start view (a new SKU starts from the same angle). */
