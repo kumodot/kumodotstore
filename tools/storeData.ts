@@ -26,7 +26,7 @@ import { FM1_THEMES } from "../src/data/fm1Themes.ts";
 import { KNOBS_OFF, KNOBS_NO_CAP } from "../src/data/knobAvailability.ts";
 import { TEMPLATES } from "../src/data/templates.ts";
 import { KUSTOMIZER_PRODUCTS } from "../src/data/kustomizerProducts.ts";
-import { parsePokzCode, formatPokzCode, partOnModel, DEFAULTS as POKZ_DEFAULTS, FN_BUTTONS, MODEL_CODES, PK_VERSION } from "../src/features/pokz3d/pokzCode.ts";
+import { parsePokzCode, formatPokzCode, partOnModel, withSkuLocks, DEFAULTS as POKZ_DEFAULTS, FN_BUTTONS, MODEL_CODES, PK_VERSION } from "../src/features/pokz3d/pokzCode.ts";
 import { decodeFm1, isFm1Code, STYLE_LETTER, SLOTS, SLOT_LABEL } from "../src/features/fm1/fm1Code.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -74,11 +74,10 @@ function decode(raw: string) {
   }
   const r = parsePokzCode(raw);
   if (!r.ok) return { ok: false, kind: "pokz", error: r.error };
-  const b = r.build;
-  const sku = POKZ_SKUS.find((k) => k.sku === b.sku);
-  // the model's extra parts (badges, masks, battery logo): orders leave them out (no E=), the SKU's saved code has them.
-  // Only parts that exist on this model and that the SKU does not hide. Use this list for the slip, not build.extra.
+  const sku = POKZ_SKUS.find((k) => k.sku === r.build.sku);
   const skuBuild = sku ? parsePokzCode(sku.code) : null;
+  // locked parts come from the SKU (orders write them as "-"; an old or hand-made code is ignored for them)
+  const b = sku ? withSkuLocks(r.build, sku) : r.build;
   const extraSrc = Object.keys(b.extra).length ? b.extra : skuBuild && skuBuild.ok ? skuBuild.build.extra : {};
   const extra_parts = Object.entries(extraSrc)
     .filter(([n]) => (partOnModel(n, b.model) || (sku?.borrowed ?? []).includes(n)) && !(sku?.hidden ?? []).includes(n))
@@ -86,18 +85,18 @@ function decode(raw: string) {
   return {
     ok: true,
     kind: r.legacy ? "pokz-legacy" : "pokz",
-    build: b,
+    build: b,                  // what to print: the code, with locked parts taken from the SKU
     model: MODEL_CODES[b.model],
     sku_name: sku?.name ?? "",
     extra_parts,
     device_name: POKZ_DEVICES.find((d) => d.id === b.device)?.name ?? "",
     // the code normalized the way the site writes it (same checksum), handy to compare with what the buyer pasted
-    normalized: formatPokzCode(b),
+    normalized: formatPokzCode(r.build, false, [], sku),
     names: {
       pads: b.pads.map(colorName),
       fn: Object.fromEntries(FN_BUTTONS.map((k) => [k, colorName(b.fn[k])])),
-      play: colorName(b.play), led: colorName(b.led),
-      faceplate: colorName(b.faceplate), back: colorName(b.back), bezel: colorName(b.bezel),
+      play: colorName(b.play),   // no LEDs: they never change, the slip does not list them
+      faceplate: colorName(b.faceplate), bezel: colorName(b.bezel), back: colorName(b.back),   // slip order: faceplate, bezel, back
       knob1: colorName(b.knob1), knob2: colorName(b.knob2),
     },
   };

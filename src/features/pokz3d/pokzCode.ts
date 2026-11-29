@@ -14,7 +14,8 @@
 //   D  the buyer's Pocket Operator (po33, po12...), shows on the 3D device only, the case is the same
 //   B  fn buttons    smp_patt_bpm_star_fx_rec   (6 colors, or a single "-")
 //   P  play button   1 color
-//   L  pad LEDs      1 color
+//   L  pad LEDs      1 color. Only in a SKU's saved code: the LEDs never change, so orders leave L out (it decodes to
+//                    the SKU's / default color). Old orders that have L still read fine.
 //   C  case          faceplate_back_shield_bezel (4 colors, "-" allowed per slot)
 //   K  knob colors   knob1_knob2. Cases always ship with 2 knobs (the lever is only sold in the separate knob kit).
 //   N  (old, ignored) knob setup from an early prototype
@@ -114,9 +115,37 @@ function knobField(b: PokzBuild): string {
   return v.every((x) => x === "-") ? "-" : v.join("_");
 }
 
+/** What a SKU fixes for the buyer: its saved code, its locks and view-only flag (a slice of PokzSku). */
+export interface SkuRules { code: string; locks: string[]; viewOnly: boolean }
+const SINGLE_LOCKS: [string, "play" | "led" | "faceplate" | "back" | "bezel" | "knob1" | "knob2"][] = [
+  ["btn_play", "play"], ["pads_led", "led"], ["FACEPLATE", "faceplate"], ["back", "back"], ["bezel", "bezel"], ["knob1", "knob1"], ["knob2", "knob2"],
+];
+const lockedBy = (rules: SkuRules) => (k: string) => rules.viewOnly || rules.locks.includes(k);
+
+/** Locked parts come from the SKU, never from the code: orders leave them out ("-"), and whatever an old or hand-made
+ *  code says for them is ignored. Pads always stay in the code (the legacy block needs all 16), but locked pads still
+ *  come from the SKU. */
+export function withSkuLocks(b: PokzBuild, rules: SkuRules): PokzBuild {
+  const r = parsePokzCode(rules.code);
+  if (!r.ok) return b;
+  const s = r.build, on = lockedBy(rules);
+  const n: PokzBuild = { ...b, fn: { ...b.fn }, pads: [...b.pads] };
+  if (on("pads")) n.pads = [...s.pads];
+  if (on("fn")) for (const k of FN_BUTTONS) n.fn[k] = s.fn[k];
+  for (const [lock, f] of SINGLE_LOCKS) if (on(lock)) n[f] = s[f];
+  return n;
+}
+
 /** The order code. `withExtras` adds the E field: only for the code a SKU is saved with (src/data/pokzModels.ts).
- *  `borrowed`: parts of other models that this SKU shows anyway (PokzSku.borrowed), kept in E like the model's own. */
-export function formatPokzCode(b: PokzBuild, withExtras = false, borrowed: string[] = []): string {
+ *  `borrowed`: parts of other models that this SKU shows anyway (PokzSku.borrowed), kept in E like the model's own.
+ *  `locks`: for an order of a SKU, its locked parts are written as "-" (the SKU decides them, see withSkuLocks). */
+export function formatPokzCode(b: PokzBuild, withExtras = false, borrowed: string[] = [], locks?: Omit<SkuRules, "code">): string {
+  if (locks && !withExtras) {
+    const on = lockedBy({ code: "", ...locks });
+    b = { ...b, fn: { ...b.fn } };
+    if (on("fn")) for (const k of FN_BUTTONS) b.fn[k] = DEFAULTS.fn;
+    for (const [lock, f] of SINGLE_LOCKS) if (on(lock)) b[f] = f === "knob1" || f === "knob2" ? DEFAULTS.knob : DEFAULTS[f];
+  }
   const fnVals = FN_BUTTONS.map((k) => b.fn[k]);
   const fn = fnVals.every((v) => v === DEFAULTS.fn) ? "-" : fnVals.map((v) => d(v, DEFAULTS.fn)).join("_");
   // the shield is an Etsy option, not part of the order code: its slot is always "-" in orders (the SKU keeps its preview color)
@@ -131,7 +160,7 @@ export function formatPokzCode(b: PokzBuild, withExtras = false, borrowed: strin
     `D=${b.device || "-"}`,
     `B=${fn}`,
     `P=${d(b.play, DEFAULTS.play)}`,
-    `L=${d(b.led, DEFAULTS.led)}`,
+    ...(withExtras ? [`L=${d(b.led, DEFAULTS.led)}`] : []),
     `C=${cs}`,
     `K=${knobField(b)}`,
     ...(withExtras && extra.length ? [`E=${extra.map(([n, c]) => `${n}.${c}`).join(",")}`] : []),

@@ -24,11 +24,11 @@ import { PRODUCTS } from "@/data/products.ts";
 import { POKZ_DEVICES, DEFAULT_DEVICE } from "@/data/pokzDevices.ts";
 import { PokzScene, PAD_PARTS, TAB_PARTS, type ModelTag } from "./pokzScene.ts";
 import {
-  FN_BUTTONS, defaultBuild, formatPokzCode, legacyCode, parsePokzCode,
+  FN_BUTTONS, defaultBuild, formatPokzCode, withSkuLocks, legacyCode, parsePokzCode,
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.14.0";
+const PROTO_VERSION = "1.15.0";
 // Studio PRINT LOOK sliders: [key, label, min, max, step]
 const LOOK_SLIDERS: [Exclude<keyof PrintLook, "knobLines">, string, number, number, number][] = [
   ["lines", "Lines strength", 0, 0.4, 0.01],
@@ -261,7 +261,10 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     : [sel];
 
   // pads only: the order is just the legacy 16-pad code
-  const code = padsOnly ? legacyCode(build.pads) : formatPokzCode({ ...withLinks(build, links), device: build.device || myPoId() });
+  // an order of a SKU leaves its locked parts out ("-"): the SKU decides them (withSkuLocks), the slip never shows a color
+  // the buyer could not pick
+  const code = padsOnly ? legacyCode(build.pads)
+    : formatPokzCode({ ...withLinks(build, links), device: build.device || myPoId() }, false, [], skuId ? { locks, viewOnly } : undefined);
   const legacy = legacyCode(build.pads);
   // the pad themes are drawn on the current case: its faceplate, bezel, buttons and knobs
   const thumbLook = (() => {
@@ -386,7 +389,8 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     const x = fromCode ?? linked ?? shownSkus.find((k) => k.sku === last) ?? shownSkus[0];
     if (x) applySku(x);
     // a code from the cart wins over the SKU colors (an old 16-pad code only sets the pads)
-    if (r && r.ok) setBuild((b) => (r.legacy ? { ...b, pads: r.build.pads } : { ...r.build, device: r.build.device || b.device }));
+    if (r && r.ok) setBuild((b) => (r.legacy ? { ...b, pads: r.build.pads }
+      : { ...(fromCode ? withSkuLocks(r.build, fromCode) : r.build), device: r.build.device || b.device }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -436,7 +440,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     } else {
       const x = shownSkus.find((k) => k.sku === r.build.sku);
       if (x) applySku(x);
-      setBuild((b) => ({ ...r.build, device: r.build.device || b.device }));
+      setBuild((b) => ({ ...(x ? withSkuLocks(r.build, x) : r.build), device: r.build.device || b.device }));
     }
     setSel(null);
     shuffle([...PAD_PARTS]);
