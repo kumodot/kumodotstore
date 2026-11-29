@@ -609,13 +609,19 @@ export class PokzScene {
     }
   }
 
-  setKnobs(cfg: KnobConfig) {
-    const changed = this.knobCfg !== null && this.knobCfg !== cfg;
+  /** `shown` false: the knobs are an add-on the buyer left out, so the case has none (the Pocket Operator's own knobs
+   *  show). When they come back (or the setup changes) they spin in once. Call after setVisibility. */
+  private knobsShown = true;
+  setKnobs(cfg: KnobConfig, shown = true) {
+    const first = this.knobCfg === null;
+    const changed = !first && (this.knobCfg !== cfg || (shown && !this.knobsShown));
     this.knobCfg = cfg;
-    if (this.lever) this.lever.visible = cfg === "LK";
-    if (this.knobOn1) this.knobOn1.visible = cfg === "KK";
-    if (!changed || !this.root) return;
-    const knob = this.root.getObjectByName("KNOB");
+    this.knobsShown = shown;
+    if (this.lever) this.lever.visible = shown && cfg === "LK";
+    if (this.knobOn1) this.knobOn1.visible = shown && cfg === "KK";
+    const knob = this.root?.getObjectByName("KNOB");
+    if (knob) knob.visible = shown;
+    if (!changed || !shown || !this.root) return;
     for (const [n, slot] of [[cfg === "LK" ? this.lever : this.knobOn1, 1], [knob, 2]] as [THREE.Object3D | null, 1 | 2][]) {
       const c = this.slotCenter[slot];
       if (!n || !n.parent || !c || this.spins.some((x) => x.node === n)) continue;

@@ -28,7 +28,7 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.16.0";
+const PROTO_VERSION = "1.16.1";
 // Studio PRINT LOOK sliders: [key, label, min, max, step]
 const LOOK_SLIDERS: [Exclude<keyof PrintLook, "knobLines">, string, number, number, number][] = [
   ["lines", "Lines strength", 0, 0.4, 0.01],
@@ -305,10 +305,9 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     const s = scene.current;
     if (!s || loading) return;
     const shown = withLinks(preview ? targets.reduce((b, t) => withColor(b, t, preview), build) : build, links);
-    // knobs not added: drawn black like the Pocket Operator's own knobs
-    s.setColors({ ...sceneColors(shown), ...(build.knobsOff ? { knob1: "BK", knob2: "BK", lever_handle: "BK" } : {}), ...(flick ?? {}) });
-    s.setKnobs(build.knobs);
+    s.setColors({ ...sceneColors(shown), ...(flick ?? {}) });
     s.setVisibility(tagOf(build.model), hidden, borrowed);
+    s.setKnobs(build.knobs, !build.knobsOff);   // knobs not added: hidden; added: they spin in
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [build, preview, sel, affect, fnAffect, flick, loading, hidden, links, borrowed]);
 
