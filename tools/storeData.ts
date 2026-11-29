@@ -26,7 +26,7 @@ import { FM1_THEMES } from "../src/data/fm1Themes.ts";
 import { KNOBS_OFF, KNOBS_NO_CAP } from "../src/data/knobAvailability.ts";
 import { TEMPLATES } from "../src/data/templates.ts";
 import { KUSTOMIZER_PRODUCTS } from "../src/data/kustomizerProducts.ts";
-import { parsePokzCode, formatPokzCode, DEFAULTS as POKZ_DEFAULTS, FN_BUTTONS, MODEL_CODES, PK_VERSION } from "../src/features/pokz3d/pokzCode.ts";
+import { parsePokzCode, formatPokzCode, partOnModel, DEFAULTS as POKZ_DEFAULTS, FN_BUTTONS, MODEL_CODES, PK_VERSION } from "../src/features/pokz3d/pokzCode.ts";
 import { decodeFm1, isFm1Code, STYLE_LETTER, SLOTS, SLOT_LABEL } from "../src/features/fm1/fm1Code.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -76,12 +76,20 @@ function decode(raw: string) {
   if (!r.ok) return { ok: false, kind: "pokz", error: r.error };
   const b = r.build;
   const sku = POKZ_SKUS.find((k) => k.sku === b.sku);
+  // the model's extra parts (badges, masks, battery logo): orders leave them out (no E=), the SKU's saved code has them.
+  // Only parts that exist on this model and that the SKU does not hide. Use this list for the slip, not build.extra.
+  const skuBuild = sku ? parsePokzCode(sku.code) : null;
+  const extraSrc = Object.keys(b.extra).length ? b.extra : skuBuild && skuBuild.ok ? skuBuild.build.extra : {};
+  const extra_parts = Object.entries(extraSrc)
+    .filter(([n]) => partOnModel(n, b.model) && !(sku?.hidden ?? []).includes(n))
+    .map(([part, color]) => ({ part, color, color_name: colorName(color) }));
   return {
     ok: true,
     kind: r.legacy ? "pokz-legacy" : "pokz",
     build: b,
     model: MODEL_CODES[b.model],
     sku_name: sku?.name ?? "",
+    extra_parts,
     device_name: POKZ_DEVICES.find((d) => d.id === b.device)?.name ?? "",
     // the code normalized the way the site writes it (same checksum), handy to compare with what the buyer pasted
     normalized: formatPokzCode(b),

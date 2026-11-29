@@ -32,6 +32,15 @@ export type FnButton = (typeof FN_BUTTONS)[number];
 export const MODEL_CODES = { P1: "pokz-01", P2: "pokz-02", K2: "koii" } as const;
 export type ModelCode = keyof typeof MODEL_CODES;
 
+/** Model-only parts carry their models at the end of the name (badge_jp_koii, mask_mic_pokz02_koii); a part with no
+ *  tag is on every model. Extra-part colors only count for the parts that exist on the build's model. */
+export const MODEL_TAG = { P1: "pokz01", P2: "pokz02", K2: "koii" } as const;
+const PART_TAGS = Object.values(MODEL_TAG);
+export const partOnModel = (name: string, model: ModelCode) => {
+  const tags = PART_TAGS.filter((t) => new RegExp(`_${t}(?=_|$)`, "i").test(name));
+  return !tags.length || (tags as string[]).includes(MODEL_TAG[model]);
+};
+
 export type KnobConfig = "LK" | "KK";
 
 export interface PokzBuild {
@@ -112,6 +121,7 @@ export function formatPokzCode(b: PokzBuild, withExtras = false): string {
   // the shield is an Etsy option, not part of the order code: its slot is always "-" in orders (the SKU keeps its preview color)
   const caseVals = [d(b.faceplate, DEFAULTS.faceplate), d(b.back, DEFAULTS.back), withExtras ? d(b.shield, DEFAULTS.shield) : "-", d(b.bezel, DEFAULTS.bezel)];
   const cs = caseVals.every((v) => v === "-") ? "-" : caseVals.join("_");
+  const extra = Object.entries(b.extra).filter(([n]) => partOnModel(n, b.model));   // parts of other models never go in
   const body = [
     legacyCode(b.pads),
     PK_VERSION,
@@ -123,7 +133,7 @@ export function formatPokzCode(b: PokzBuild, withExtras = false): string {
     `L=${d(b.led, DEFAULTS.led)}`,
     `C=${cs}`,
     `K=${knobField(b)}`,
-    ...(withExtras && Object.keys(b.extra).length ? [`E=${Object.entries(b.extra).map(([n, c]) => `${n}.${c}`).join(",")}`] : []),
+    ...(withExtras && extra.length ? [`E=${extra.map(([n, c]) => `${n}.${c}`).join(",")}`] : []),
   ].join("|");
   return `${body}|${checksum(body)}`;
 }
