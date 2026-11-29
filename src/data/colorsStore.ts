@@ -48,7 +48,15 @@ function notify() {
   listeners.forEach((l) => l());
 }
 
-let _colors: FilamentColor[] = loadFromStorage() ?? [...FILAMENT_COLORS];
+// Saved edits win for the colors they cover, but a color that exists in colors.ts and is missing from an older
+// saved list comes back (an old browser list once wrote TW, TO, DP and YS out of colors.ts through the Studio).
+function mergeWithDefaults(saved: FilamentColor[] | null): FilamentColor[] {
+  if (!saved) return [...FILAMENT_COLORS];
+  const ids = new Set(saved.map((c) => c.id));
+  return [...saved, ...FILAMENT_COLORS.filter((c) => !ids.has(c.id))];
+}
+
+let _colors: FilamentColor[] = mergeWithDefaults(loadFromStorage());
 
 export const colorsStore = {
   subscribe(listener: Listener) {
@@ -95,6 +103,19 @@ export const colorsStore = {
       available: color.available ?? true,
     };
     _colors = [..._colors, newColor];
+    saveToStorage(_colors);
+    notify();
+  },
+
+  /** Drag and drop in the Studio: put `fromId` where `toId` is. The order here is the order of every palette and color ring. */
+  moveColor(fromId: string, toId: string) {
+    const from = _colors.findIndex((c) => c.id === fromId);
+    const to = _colors.findIndex((c) => c.id === toId);
+    if (from < 0 || to < 0 || from === to) return;
+    const next = [..._colors];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);   // dragged down: it lands after the target, dragged up: before it
+    _colors = next;
     saveToStorage(_colors);
     notify();
   },

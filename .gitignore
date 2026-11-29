@@ -42,3 +42,9 @@ eslint.config.js
 
 # raw Max export (never commit the studio models)
 public/models/*_preview_*v0.8*.glb
+
+# POKZ 3D customizer prototype models (heavy test exports, not for the repo until approved)
+public/models/pokz/*proto*
+public/models/pokz/POKZ_site_v0.5.glb
+public/models/pokz/POKZ_site_v0.6.glb
+public/models/pokz/POKZ_site_v0.7.glb

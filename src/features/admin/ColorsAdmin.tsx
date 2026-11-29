@@ -27,6 +27,7 @@ function ColorRow({
   onToggle: (id: string) => void;
 }) {
   const [editing, setEditing] = useState<EditingColor | null>(null);
+  const [over, setOver] = useState(false);   // another row is being dragged over this one
 
   const startEdit = () =>
     setEditing({ id: color.id, name: color.name, hex: color.hex, available: color.available, translucent: !!color.translucent, knobsOnly: !!color.knobsOnly });
@@ -46,9 +47,23 @@ function ColorRow({
   };
 
   return (
-    <tr className="border-b border-border hover:bg-surface-hover transition-colors">
+    <tr
+      className={`border-b border-border hover:bg-surface-hover transition-colors ${over ? "outline outline-2 -outline-offset-2 outline-accent" : ""}`}
+      // drag a row to reorder: this order is the order of the palettes and the color ring in the Kustomizers
+      draggable={!editing}
+      onDragStart={(e) => { e.dataTransfer.setData("text/color-id", color.id); e.dataTransfer.effectAllowed = "move"; }}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("text/color-id")) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        const from = e.dataTransfer.getData("text/color-id");
+        if (from && from !== color.id) colorsStore.moveColor(from, color.id);
+      }}
+    >
       <td className="py-3 px-4">
         <div className="flex items-center gap-3">
+          {!editing && <span className="cursor-grab active:cursor-grabbing text-text-muted select-none" title="Drag to reorder">⠿</span>}
           <div
             className="w-8 h-8 rounded border border-border shrink-0"
             style={swatchStyle(editing ? { hex: editing.hex, translucent: editing.translucent } : color)}
@@ -213,7 +228,7 @@ export function ColorsAdmin() {
     <div>
       <ColorLimitsAdmin colors={colors} />
       <div className="flex items-center justify-between mb-4">
-        <p className="text-sm text-text-secondary">{colors.length} colors</p>
+        <p className="text-sm text-text-secondary">{colors.length} colors · drag the rows (⠿) to change the order the colors show up in the Kustomizers, then Export</p>
         <div className="flex gap-2">
           <button
             onClick={() => exportColorsTs(colors)}

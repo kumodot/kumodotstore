@@ -9,6 +9,7 @@ const PREVIEWS = [
   ["FM1 Case", "#/kustomize?kit=fm1-kz-case"],
   ["FM1 Knobs", "#/kustomize?kit=fm1-kz-knobs"],
   ["Pocket Operator", "#/kustomize"],
+  ["Pocket Operator 3D (prototype)", "#/kustomize-3d"],
 ] as const;
 
 /** The control strip of the Store Studio: what changed, preview, publish. */

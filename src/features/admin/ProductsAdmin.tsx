@@ -85,6 +85,9 @@ function ProductRow({
         {product.kustomizerModelId && (
           <span className="ml-2 text-accent">⚙ kustomizer</span>
         )}
+        {product.kustomizer3d && (
+          <span className="ml-2 text-accent">⚙ 3D</span>
+        )}
         {product.variationConfigId && (
           <span className="ml-2 text-accent">⚙ variations</span>
         )}
@@ -159,6 +162,7 @@ function ProductForm({ initial, onSave, onCancel, existingIds, allowEditId }: Pr
   const [kustomizerModel, setKustomizerModel] = useState(
     initial?.kustomizerModelId ?? CASE_MODELS[0].id
   );
+  const [has3d, setHas3d] = useState(!!initial?.kustomizer3d);
   const [hasVariationConfig, setHasVariationConfig] = useState(!!initial?.variationConfigId);
   const [variationConfigId, setVariationConfigId] = useState(
     initial?.variationConfigId ?? (liveConfigs[0]?.id ?? "")
@@ -185,7 +189,7 @@ function ProductForm({ initial, onSave, onCancel, existingIds, allowEditId }: Pr
     const kustomizerModelId = hasKustomizer ? kustomizerModel : undefined;
     const variationConfigIdValue = hasVariationConfig ? variationConfigId : undefined;
 
-    onSave({ ...form, id, slug: id, categories, images, promotions, promotion: undefined, kustomizerModelId, variationConfigId: variationConfigIdValue, listed, soon: soon || undefined });
+    onSave({ ...form, id, slug: id, categories, images, promotions, promotion: undefined, kustomizerModelId, kustomizer3d: has3d || undefined, variationConfigId: variationConfigIdValue, listed, soon: soon || undefined });
   };
 
   const inputCls = "w-full bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none";
@@ -272,6 +276,20 @@ function ProductForm({ initial, onSave, onCancel, existingIds, allowEditId }: Pr
               ))}
             </select>
           )}
+        </div>
+        <div>
+          <div className="flex items-center gap-3 mb-2">
+            <label className="text-xs text-text-secondary">3D Kustomizer</label>
+            <button
+              onClick={() => setHas3d((v) => !v)}
+              className={`text-xs px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                has3d ? "bg-accent/20 text-accent" : "bg-surface-elevated text-text-muted"
+              }`}
+            >
+              {has3d ? "On" : "Off"}
+            </button>
+          </div>
+          <p className="text-xs text-text-muted">Its 3D look (colors, locks, parts) is set in the 3D Kustomizer's Studio panel. Studio only for now: the live site keeps the Kustomizer above.</p>
         </div>
         <div>
           <div className="flex items-center gap-3 mb-2">

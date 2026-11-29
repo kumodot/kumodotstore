@@ -12,13 +12,15 @@ export const COLOR_LINES = [
   { key: "fm1-case", label: "FM1_Kz case" },
   { key: "fm1-knobs", label: "FM1_Kz knobs" },
   { key: "pokz", label: "Pocket Operator" },
+  { key: "pokz-shield", label: "Pocket Operator shield" },
 ] as const;
 
 type Limits = Record<string, string[]>;
 
 export function ColorLimitsAdmin({ colors }: { colors: FilamentColor[] }) {
   const active = colors.filter((c) => c.available);
-  const [limits, setLimits] = usePersistedState<Limits>("color_limits", () =>
+  // v2: the v1 draft in some browsers was made from an old color list (no TW, TO, DP, YS) and wrote them out on export
+  const [limits, setLimits, { clearDraft }] = usePersistedState<Limits>("color_limits_v2", () =>
     Object.fromEntries(COLOR_LINES.map((l) => [l.key, COLOR_LIMITS[l.key] ?? active.map((c) => c.id)])),
   );
   const [saved, setSaved] = useState(false);
@@ -50,6 +52,7 @@ export function ColorLimitsAdmin({ colors }: { colors: FilamentColor[] }) {
         <button
           onClick={async () => {
             await exportColorAvailabilityTs(limits, active.map((c) => c.id));
+            clearDraft();   // the file is the truth now: the next visit starts from it, not from this browser's draft
             setSaved(true);
           }}
           className="text-sm px-4 py-2 bg-accent text-[#0D0D0C] font-medium hover:bg-accent-hover transition-colors cursor-pointer"

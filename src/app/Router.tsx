@@ -10,6 +10,10 @@ import { VariationsPage } from "@/features/kustomizer/VariationsPage.tsx";
 const AdminPage = import.meta.env.DEV
   ? lazy(() => import("@/features/admin/AdminPage.tsx").then((m) => ({ default: m.AdminPage })))
   : null;
+// Studio only: the POKZ 3D Kustomizer prototype, not in the public bundle until it replaces the 2D page.
+const PokzKustomizer3D = import.meta.env.DEV
+  ? lazy(() => import("@/features/pokz3d/PokzKustomizer3D.tsx").then((m) => ({ default: m.PokzKustomizer3D })))
+  : null;
 
 export function AppRouter() {
   return (
@@ -25,6 +29,9 @@ export function AppRouter() {
           <Route path="kustomize" element={<KustomizerPage />} />
           <Route path="kustomize/:modelId" element={<KustomizerPage />} />
           <Route path="configure/:configId" element={<VariationsPage />} />
+          {PokzKustomizer3D && (
+            <Route path="kustomize-3d" element={<Suspense fallback={null}><PokzKustomizer3D /></Suspense>} />
+          )}
           {AdminPage && (
             <Route path="admin_k9x7m" element={<Suspense fallback={null}><AdminPage /></Suspense>} />
           )}

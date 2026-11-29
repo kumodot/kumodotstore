@@ -16,6 +16,7 @@ export interface Product {
   imageUrl?: string;         // legacy single image fallback
   etsyUrl?: string;
   kustomizerModelId?: string;  // grid-based customizer (POKZ cases)
+  kustomizer3d?: boolean;      // uses the 3D Pocket Operator Kustomizer (its look is saved there as a SKU). Studio only for now
   variationConfigId?: string;  // variations-based customizer (Stands, etc.)
   promotions?: ProductPromotion[];  // multiple badges
   promotion?: ProductPromotion;     // legacy single badge

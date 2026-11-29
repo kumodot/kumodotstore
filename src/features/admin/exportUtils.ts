@@ -64,7 +64,7 @@ export async function exportColorAvailabilityTs(limits: Record<string, string[]>
 // still loads and still draws correctly.
 //
 // Written by the admin (Colors tab, "Colors per product"). Keys: "fm1-case" (FM1_Kz faceplate and bezel),
-// "fm1-knobs" (FM1_Kz knob bodies and caps) and "pokz" (Pocket Operator cases). Ids: RD Red, OR Orange, YE Yellow, GR Green, IB Ice Blue, BL Blue,
+// "fm1-knobs" (FM1_Kz knob bodies and caps) and "pokz" (Pocket Operator cases), "pokz-shield" (Pocket Operator shield). Ids: RD Red, OR Orange, YE Yellow, GR Green, IB Ice Blue, BL Blue,
 // PU Purple, LG Light Gray, MG Medium Gray, DG Dark Gray, WH White, BK Black, GD Gold.
 export const COLOR_LIMITS: Record<string, string[] | undefined> = {
 ${entries.join("\n")}
@@ -116,6 +116,7 @@ export async function exportProductsTs(products: Product[]): Promise<void> {
     }
     if (p.etsyUrl) fields.push(`    etsyUrl: ${JSON.stringify(p.etsyUrl)}`);
     if (p.kustomizerModelId) fields.push(`    kustomizerModelId: ${JSON.stringify(p.kustomizerModelId)}`);
+    if (p.kustomizer3d) fields.push(`    kustomizer3d: true`);
     if (p.variationConfigId) fields.push(`    variationConfigId: ${JSON.stringify(p.variationConfigId)}`);
     if (p.promotions?.length) {
       const badges = p.promotions.map((b) => `      { label: ${JSON.stringify(b.label)}, variant: ${JSON.stringify(b.variant)} }`).join(",\n");

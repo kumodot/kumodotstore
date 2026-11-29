@@ -36,6 +36,11 @@ function loadSavedThemes(modelId: string): SavedTheme[] {
   try { return JSON.parse(localStorage.getItem(savedKey(modelId)) ?? "[]"); } catch { return []; }
 }
 
+// The Pocket Operator card: the 3D Kustomizer (three.js loads only when it opens). ?v=2d still opens the old pad grid.
+const PokzKustomizer3D = lazy(() =>
+  import("@/features/pokz3d/PokzKustomizer3D.tsx").then((m) => ({ default: m.PokzKustomizer3D }))
+);
+
 // Studio only: the scripted demo for recording reels (not in the production bundle)
 const DemoMode = import.meta.env.DEV ? lazy(() => import("@/features/demo/DemoMode.tsx").then((m) => ({ default: m.DemoMode }))) : null;
 
@@ -189,6 +194,34 @@ export function KustomizerPage() {
   );
 
   const demo = DemoMode ? <Suspense fallback={null}><DemoMode /></Suspense> : null;
+  if (kit.kind === "grid" && searchParams.get("v") !== "2d") {
+    return (
+      <div className="max-w-7xl 2xl:max-w-[1560px] mx-auto px-4 py-8">
+        <div className="text-center mb-4">
+          <GlitchTitle as="h1" className="ks text-3xl text-text-primary" text="KUSTOMIZER" />
+          <p className="text-sm text-text-secondary mt-1">{model.description}</p>
+        </div>
+        {picker}
+        {demo}
+        <Suspense fallback={<p className="text-center text-text-muted py-16">Loading 3D preview…</p>}>
+          <PokzKustomizer3D
+            embedded
+            initialCode={editCode}
+            startSku={searchParams.get("sku") ?? productId}
+            editMode={!!editLineId}
+            onAddToCart={product ? (code) => {
+              if (editLineId) {
+                cartStore.updateLine(editLineId, product, code);
+                navigate("/?openCart=1");
+              } else {
+                cartStore.add(product, code);
+              }
+            } : undefined}
+          />
+        </Suspense>
+      </div>
+    );
+  }
   if (kit.kind !== "grid") {
     return (
       <div className="max-w-7xl 2xl:max-w-[1560px] mx-auto px-4 py-8">

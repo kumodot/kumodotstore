@@ -8,7 +8,9 @@ import { swatchStyle } from "@/utils/swatch.ts";
 export function ringLayout(n: number, sw: number, gap: number): { r: number; a: number }[] {
   const out: { r: number; a: number }[] = [];
   const step = sw + 4;
-  let r0 = Math.max(sw * 1.3, Math.ceil((n * (sw + gap)) / (2 * Math.PI)));
+  // never tighter than sw * 1.75: with only a few colors a small ring left the middle disc too small to read the part
+  // and color names (the disc's radius is the ring radius minus half a swatch)
+  let r0 = Math.max(sw * 1.75, Math.ceil((n * (sw + gap)) / (2 * Math.PI)));
   r0 = Math.min(r0, sw * 2.6);   // beyond this a second ring is neater than one huge ring
   let left = n;
   for (let k = 0; left > 0; k++) {

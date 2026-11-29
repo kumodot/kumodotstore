@@ -22,11 +22,15 @@ export function CodeOutput({ code, onExportImage, onAddToCart, editMode }: CodeO
     setTimeout(() => setAdded(false), 1500);
   };
 
-  // Split "AA_BB_CC_DD/EE_FF_GG_HH/..." into lines
-  const lines = code.split("/");
+  // Split "AA_BB_CC_DD/EE_FF_GG_HH/..." into lines. A 3D Kustomizer code has a block after the pads ("|PK1|..."):
+  // it goes on its own line, and gets no "/" (a slash there would break its checksum).
+  const bar = code.indexOf("|");
+  const pads = bar < 0 ? code : code.slice(0, bar);
+  const tail = bar < 0 ? "" : code.slice(bar);
+  const lines = pads.split("/");
 
   const handleCopy = async () => {
-    const multiline = lines.map((l) => l + "/").join("\n");
+    const multiline = lines.map((l) => l + "/").join("\n") + (tail ? `\n${tail}` : "");
     let ok = false;
     try {
       await navigator.clipboard.writeText(multiline);
@@ -50,6 +54,7 @@ export function CodeOutput({ code, onExportImage, onAddToCart, editMode }: CodeO
           {lines.map((line, i) => (
             <span key={i} className="block">{line}</span>
           ))}
+          {tail && <span className="block break-all text-text-secondary text-sm">{tail}</span>}
         </code>
         <div className="flex sm:flex-col gap-2">
           <button
@@ -88,7 +93,7 @@ export function CodeOutput({ code, onExportImage, onAddToCart, editMode }: CodeO
           )}
         </div>
       </div>
-      {thanks && <OrderCopiedModal code={lines.join("/\n")} copied={copyOk} onSaveImage={onExportImage} onClose={() => setThanks(false)} />}
+      {thanks && <OrderCopiedModal code={lines.join("/\n") + (tail ? `\n${tail}` : "")} copied={copyOk} onSaveImage={onExportImage} onClose={() => setThanks(false)} />}
     </div>
   );
 }

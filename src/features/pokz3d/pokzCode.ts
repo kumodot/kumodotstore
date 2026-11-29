@@ -1,0 +1,184 @@
+// POKZ order code, v2 ("PK1" block).
+//
+// The legacy 16-pad code stays first and untouched, so every code already in
+// orders, themes and the Local Store Manager keeps working. Everything new
+// lives in its own block after the first "|". Old parsers cut at the first "|"
+// and still read the pads.
+//
+//   RD_RD_RD_RD/OR_OR_OR_OR/YE_YE_YE_YE/WH_WH_WH_WH|PK1|M=P2|B=-|P=-|L=-|C=-|K=-|3F
+//   \___________________ legacy pads ____________/  \_____________ PK1 block ____/ check
+//
+// Fields (order is fixed, "-" means "default for that part"):
+//   M  model         P1 = POKZ-01, P2 = POKZ-02, K2 = KOII (the case geometry)
+//   T  SKU           the product the buyer picked on top (a model theme made in the Studio), "-" = none
+//   D  the buyer's Pocket Operator (po33, po12...), shows on the 3D device only, the case is the same
+//   B  fn buttons    smp_patt_bpm_star_fx_rec   (6 colors, or a single "-")
+//   P  play button   1 color
+//   L  pad LEDs      1 color
+//   C  case          faceplate_back_shield_bezel (4 colors, "-" allowed per slot)
+//   K  knob colors   knob1_knob2. Cases always ship with 2 knobs (the lever is only sold in the separate knob kit).
+//   N  (old, ignored) knob setup from an early prototype
+//   E  extra parts   model details (badges, masks...): name.COLOR pairs joined by ",". Only in the SKU's own saved code:
+//                    an order names its SKU in T, and the SKU already knows these colors, so orders leave E out.
+//   X  extras        reserved for locked parts (badge, tabs, battery cover). Not written yet.
+// The last field is a checksum of everything before it (same math as the FM1 code).
+
+export const PK_VERSION = "PK1";
+
+export const FN_BUTTONS = ["smp", "patt", "bpm", "star", "fx", "rec"] as const;
+export type FnButton = (typeof FN_BUTTONS)[number];
+
+export const MODEL_CODES = { P1: "pokz-01", P2: "pokz-02", K2: "koii" } as const;
+export type ModelCode = keyof typeof MODEL_CODES;
+
+export type KnobConfig = "LK" | "KK";
+
+export interface PokzBuild {
+  model: ModelCode;
+  sku: string;                             // the model theme (product) it started from, "" = none
+  device: string;                          // the buyer's PO model (src/data/pokzDevices.ts), "" = not picked
+  pads: string[];                          // 16, row-major, top-left first (same order as the legacy code)
+  fn: Record<FnButton, string>;
+  play: string;
+  led: string;
+  faceplate: string;
+  back: string;
+  shield: string;                          // translucent colors only
+  bezel: string;                           // the frame around the device screen
+  knob1: string;                           // slot 1: the lever (LK) or a knob (KK)
+  knob2: string;                           // slot 2: always a knob
+  handle: string;                          // the lever handle
+  extra: Record<string, string>;           // GLB parts outside the fixed list (badge_jp_koii, mask_pads_pokz02...): their color
+  knobs: KnobConfig;
+}
+
+// Placeholder defaults until Marcelo sets the real ones.
+export const DEFAULTS = {
+  fn: "BK",
+  play: "BK",
+  led: "TW",
+  faceplate: "BK",
+  back: "BK",
+  shield: "TW",
+  bezel: "BK",
+  knob: "WH",
+  handle: "WH",
+} as const;
+
+export const defaultBuild = (pads: string[]): PokzBuild => ({
+  model: "P2",
+  sku: "",
+  device: "",
+  pads: pads.slice(0, 16),
+  fn: Object.fromEntries(FN_BUTTONS.map((b) => [b, DEFAULTS.fn])) as Record<FnButton, string>,
+  play: DEFAULTS.play,
+  led: DEFAULTS.led,
+  faceplate: DEFAULTS.faceplate,
+  back: DEFAULTS.back,
+  shield: DEFAULTS.shield,
+  bezel: DEFAULTS.bezel,
+  knob1: DEFAULTS.knob,
+  knob2: DEFAULTS.knob,
+  handle: DEFAULTS.handle,
+  extra: {},
+  knobs: "KK",
+});
+
+const checksum = (str: string) => {
+  let a = 7;
+  for (let i = 0; i < str.length; i++) a = (a * 31 + str.charCodeAt(i)) % 1296;
+  return a.toString(36).toUpperCase().padStart(2, "0");
+};
+
+const d = (v: string, def: string) => (v === def ? "-" : v);
+const u = (v: string | undefined, def: string) => (!v || v === "-" ? def : v);
+
+export function legacyCode(pads: string[]): string {
+  const rows: string[] = [];
+  for (let i = 0; i < 16; i += 4) rows.push(pads.slice(i, i + 4).join("_"));
+  return rows.join("/");
+}
+
+function knobField(b: PokzBuild): string {
+  const v = [d(b.knob1, DEFAULTS.knob), d(b.knob2, DEFAULTS.knob)];
+  return v.every((x) => x === "-") ? "-" : v.join("_");
+}
+
+/** The order code. `withExtras` adds the E field: only for the code a SKU is saved with (src/data/pokzModels.ts). */
+export function formatPokzCode(b: PokzBuild, withExtras = false): string {
+  const fnVals = FN_BUTTONS.map((k) => b.fn[k]);
+  const fn = fnVals.every((v) => v === DEFAULTS.fn) ? "-" : fnVals.map((v) => d(v, DEFAULTS.fn)).join("_");
+  // the shield is an Etsy option, not part of the order code: its slot is always "-" in orders (the SKU keeps its preview color)
+  const caseVals = [d(b.faceplate, DEFAULTS.faceplate), d(b.back, DEFAULTS.back), withExtras ? d(b.shield, DEFAULTS.shield) : "-", d(b.bezel, DEFAULTS.bezel)];
+  const cs = caseVals.every((v) => v === "-") ? "-" : caseVals.join("_");
+  const body = [
+    legacyCode(b.pads),
+    PK_VERSION,
+    `M=${b.model}`,
+    `T=${b.sku || "-"}`,
+    `D=${b.device || "-"}`,
+    `B=${fn}`,
+    `P=${d(b.play, DEFAULTS.play)}`,
+    `L=${d(b.led, DEFAULTS.led)}`,
+    `C=${cs}`,
+    `K=${knobField(b)}`,
+    ...(withExtras && Object.keys(b.extra).length ? [`E=${Object.entries(b.extra).map(([n, c]) => `${n}.${c}`).join(",")}`] : []),
+  ].join("|");
+  return `${body}|${checksum(body)}`;
+}
+
+export type ParseResult =
+  | { ok: true; build: PokzBuild; legacy: boolean }
+  | { ok: false; error: string };
+
+/** Reads a legacy 16-pad code (the new parts get their defaults) or a full PK1 code. */
+export function parsePokzCode(raw: string): ParseResult {
+  // copied from the order box: no spaces, and no "/" before the block or at the end (rows are copied as "AA_BB_CC_DD/")
+  const code = raw.replace(/\s/g, "").replace(/\/+(?=\|)/g, "").replace(/\/+$/, "");
+  const parts = code.split("|");
+  const pads = parts[0].split(/[/_]/).filter(Boolean);
+  if (pads.length < 16) return { ok: false, error: "The code needs 16 pad colors." };
+  const build = defaultBuild(pads);
+  if (parts.length === 1) return { ok: true, build, legacy: true };
+
+  if (parts[1] !== PK_VERSION) return { ok: false, error: `Unknown code block "${parts[1]}".` };
+  const ck = parts[parts.length - 1];
+  if (checksum(parts.slice(0, -1).join("|")) !== ck) return { ok: false, error: "The code was changed by hand (checksum does not match)." };
+
+  for (const f of parts.slice(2, -1)) {
+    const [k, v = ""] = f.split("=");
+    if (k === "M") {
+      if (!(v in MODEL_CODES)) return { ok: false, error: `Unknown model "${v}".` };
+      build.model = v as ModelCode;
+    } else if (k === "D") {
+      build.device = v === "-" ? "" : v;
+    } else if (k === "T") {
+      build.sku = v === "-" ? "" : v;
+    } else if (k === "B") {
+      const vals = v.split("_");
+      if (vals.length === 1) FN_BUTTONS.forEach((b) => (build.fn[b] = u(vals[0], DEFAULTS.fn)));
+      else if (vals.length === FN_BUTTONS.length) FN_BUTTONS.forEach((b, i) => (build.fn[b] = u(vals[i], DEFAULTS.fn)));
+      else return { ok: false, error: "Function buttons need 6 colors." };
+    } else if (k === "P") build.play = u(v, DEFAULTS.play);
+    else if (k === "L") build.led = u(v, DEFAULTS.led);
+    else if (k === "C") {
+      const [fp, bk, sh, bz] = v === "-" ? [] : v.split("_");
+      build.faceplate = u(fp, DEFAULTS.faceplate);
+      build.back = u(bk, DEFAULTS.back);
+      build.shield = u(sh, DEFAULTS.shield);
+      build.bezel = u(bz, DEFAULTS.bezel);
+    } else if (k === "E") {
+      build.extra = {};
+      if (v !== "-") for (const pair of v.split(",")) {
+        const dot = pair.lastIndexOf(".");
+        if (dot > 0) build.extra[pair.slice(0, dot)] = pair.slice(dot + 1);
+      }
+    } else if (k === "K") {
+      const [a, c] = v === "-" ? [] : v.split("_");
+      build.knob1 = u(a, DEFAULTS.knob);
+      build.knob2 = u(c, DEFAULTS.knob);
+    }
+    // unknown keys (future X=) are ignored so older builds of this page still read newer codes
+  }
+  return { ok: true, build, legacy: false };
+}
