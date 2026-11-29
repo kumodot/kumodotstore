@@ -28,7 +28,7 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.15.0";
+const PROTO_VERSION = "1.16.0";
 // Studio PRINT LOOK sliders: [key, label, min, max, step]
 const LOOK_SLIDERS: [Exclude<keyof PrintLook, "knobLines">, string, number, number, number][] = [
   ["lines", "Lines strength", 0, 0.4, 0.01],
@@ -305,7 +305,8 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     const s = scene.current;
     if (!s || loading) return;
     const shown = withLinks(preview ? targets.reduce((b, t) => withColor(b, t, preview), build) : build, links);
-    s.setColors({ ...sceneColors(shown), ...(flick ?? {}) });
+    // knobs not added: drawn black like the Pocket Operator's own knobs
+    s.setColors({ ...sceneColors(shown), ...(build.knobsOff ? { knob1: "BK", knob2: "BK", lever_handle: "BK" } : {}), ...(flick ?? {}) });
     s.setKnobs(build.knobs);
     s.setVisibility(tagOf(build.model), hidden, borrowed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -343,9 +344,11 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     if (!s) return;
     const rulesOn = !unlocked;
     // pads only: the pads are the product, the case rules (locks, view only) do not apply to them
-    s.targetOf = targetFor(padsOnly, (t) => rulesOn && !padsOnly && (viewOnly || locks.includes(lockKey(t)) || extras.includes(t)), links);
+    // knobs left out (an add-on the buyer did not add): they can't be picked until "Add custom knobs"
+    const knobOff = (t: string) => !!build.knobsOff && ["knob1", "knob2", "lever_handle"].includes(t);
+    s.targetOf = targetFor(padsOnly, (t) => rulesOn && !padsOnly && (viewOnly || locks.includes(lockKey(t)) || extras.includes(t) || knobOff(t)), links);
     if (!loading) s.setPadsOnly(padsOnly);
-  }, [padsOnly, loading, unlocked, viewOnly, locks, extras, links]);
+  }, [padsOnly, loading, unlocked, viewOnly, locks, extras, links, build.knobsOff]);
 
   // the buyer's PO model: remembered in this browser, kept when a SKU or code is loaded without one
   const myPo = build.device || (() => { try { return localStorage.getItem(MY_PO) ?? ""; } catch { return ""; } })() || DEFAULT_DEVICE;
@@ -375,6 +378,9 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     const r = parsePokzCode(x.code);
     if (r.ok) setBuild((b) => ({ ...r.build, sku: x.sku, device: b.device }));
     setSkuId(x.sku); setLocks(x.locks); setHidden(x.hidden); setViewOnly(x.viewOnly); setLinks(x.links ?? {}); setShieldIncluded(!!x.shieldIncluded); setKnobsIncluded(!!x.knobsIncluded); setBorrowed(x.borrowed ?? []);
+    // knobs as an add-on (not included, not locked): they start left out, the buyer adds them with "Add custom knobs"
+    const knobsAddOn = !x.knobsIncluded && !x.viewOnly && !(x.locks.includes("knob1") && x.locks.includes("knob2"));
+    setBuild((b) => ({ ...b, knobsOff: knobsAddOn }));
     setSkuEnabled(x.enabled); setSkuName(x.name); setSkuDraft(x.sku);
     setSel(null);
     try { sessionStorage.setItem(LAST_SKU, x.sku); } catch { /* no storage */ }
@@ -460,6 +466,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
 
   // a view-only case: nothing to click, say so instead of "click a part"
   const viewing = rules && !padsOnly && viewOnly;
+  const knobsAddOn = !!skuId && !knobsIncluded && !viewOnly && !(locks.includes("knob1") && locks.includes("knob2")) && !padsOnly;
   const knobFocus = !viewing && !padsOnly && ["knob1", "knob2", "lever_handle"].includes(sel ?? hover ?? "");
   const shownLabel = viewing ? "VIEW ONLY" : hover ? partLabel(hover, build.knobs) : sel ? partLabel(sel, build.knobs) : "CLICK A PART";
 
@@ -625,6 +632,13 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
               </>
             ) : !padsOnly ? (
               <>
+                {knobsAddOn && (
+                  <button onClick={() => { setSel(null); setBuild((b) => ({ ...b, knobsOff: !b.knobsOff })); }}
+                    title="The knobs are sold as a separate listing"
+                    className={`px-3 min-h-8 border text-xs cursor-pointer ${!build.knobsOff ? "border-accent text-accent" : "border-border text-text-secondary hover:border-accent"}`}>
+                    {build.knobsOff ? "Add custom knobs (sold separately)" : "Remove the knobs"}
+                  </button>
+                )}
                 <button onClick={() => setShieldOn(!shieldOn)}
                   className={`px-3 min-h-8 border text-xs cursor-pointer ${shieldOn ? "border-accent text-accent" : "border-border text-text-secondary hover:border-accent"}`}>
                   {shieldOn ? "Remove the Shield" : "Check with the Shield"}

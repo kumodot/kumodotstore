@@ -89,6 +89,10 @@ function decode(raw: string) {
     model: MODEL_CODES[b.model],
     sku_name: sku?.name ?? "",
     extra_parts,
+    knobs_ordered: !b.knobsOff,   // false: K=0, the buyer did not add the knobs (an add-on on this SKU)
+    // true: on this SKU the knobs are an add-on (separate Etsy listing). Codes made before the K=0 rule always carry knob
+    // colors, so for those the Etsy order decides: no knob listing in the order = no knobs
+    knobs_addon: !!sku && !sku.knobsIncluded && !sku.viewOnly && !(sku.locks.includes("knob1") && sku.locks.includes("knob2")),
     device_name: POKZ_DEVICES.find((d) => d.id === b.device)?.name ?? "",
     // the code normalized the way the site writes it (same checksum), handy to compare with what the buyer pasted
     normalized: formatPokzCode(r.build, false, [], sku),
@@ -97,7 +101,8 @@ function decode(raw: string) {
       fn: Object.fromEntries(FN_BUTTONS.map((k) => [k, colorName(b.fn[k])])),
       play: colorName(b.play),   // no LEDs: they never change, the slip does not list them
       faceplate: colorName(b.faceplate), bezel: colorName(b.bezel), back: colorName(b.back),   // slip order: faceplate, bezel, back
-      knob1: colorName(b.knob1), knob2: colorName(b.knob2),
+      // no knobs ordered (K=0): empty, the slip leaves the knobs line out
+      knob1: b.knobsOff ? "" : colorName(b.knob1), knob2: b.knobsOff ? "" : colorName(b.knob2),
     },
   };
 }
@@ -122,6 +127,12 @@ function tests() {
     const b = pk(parsePokzCode(k.code));
     cases.push({ name: `SKU ${k.sku}: saved code`, code: k.code, note: "the code the SKU is saved with in tables.pokz.skus. Only here E= (extra part colors, when the SKU has any) and the shield color appear" });
     cases.push({ name: `SKU ${k.sku}: order code`, code: formatPokzCode(b), note: "what an order of this SKU carries: no E=, shield slot -. Extra parts come from the SKU's saved code" });
+  }
+  const addOn = POKZ_SKUS.find((k) => !k.knobsIncluded && !k.viewOnly);
+  if (addOn) {
+    const ab = pk(parsePokzCode(addOn.code));
+    cases.push({ name: `knobs not ordered (${addOn.sku})`, code: formatPokzCode({ ...ab, knobsOff: true }, false, [], addOn), note: "K=0: knobs are an add-on on this SKU and the buyer did not add them. knobs_ordered false, no knobs on the slip" });
+    cases.push({ name: `knobs added (${addOn.sku})`, code: formatPokzCode({ ...ab, knobsOff: false, knob1: "BL", knob2: "RD" }, false, [], addOn), note: "the buyer added the knobs: their colors are in K" });
   }
   const theme = FM1_THEMES[0]?.code;
   if (theme) {

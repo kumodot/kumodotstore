@@ -18,6 +18,7 @@
 //                    the SKU's / default color). Old orders that have L still read fine.
 //   C  case          faceplate_back_shield_bezel (4 colors, "-" allowed per slot)
 //   K  knob colors   knob1_knob2. Cases always ship with 2 knobs (the lever is only sold in the separate knob kit).
+//                    K=0: no knobs ordered (on a SKU where the knobs are an add-on, bought as a separate listing).
 //   N  (old, ignored) knob setup from an early prototype
 //   E  extra parts   model details (badges, masks...): name.COLOR pairs joined by ",". Only in the SKU's own saved code:
 //                    an order names its SKU in T, and the SKU already knows these colors, so orders leave E out.
@@ -61,6 +62,7 @@ export interface PokzBuild {
   handle: string;                          // the lever handle
   extra: Record<string, string>;           // GLB parts outside the fixed list (badge_jp_koii, mask_pads_pokz02...): their color
   knobs: KnobConfig;
+  knobsOff?: boolean;                      // no knobs ordered (K=0): knobs are an add-on on this SKU and the buyer left them out
 }
 
 // Placeholder defaults until Marcelo sets the real ones.
@@ -111,6 +113,7 @@ export function legacyCode(pads: string[]): string {
 }
 
 function knobField(b: PokzBuild): string {
+  if (b.knobsOff) return "0";
   const v = [d(b.knob1, DEFAULTS.knob), d(b.knob2, DEFAULTS.knob)];
   return v.every((x) => x === "-") ? "-" : v.join("_");
 }
@@ -140,6 +143,7 @@ export function withSkuLocks(b: PokzBuild, rules: SkuRules): PokzBuild {
  *  `borrowed`: parts of other models that this SKU shows anyway (PokzSku.borrowed), kept in E like the model's own.
  *  `locks`: for an order of a SKU, its locked parts are written as "-" (the SKU decides them, see withSkuLocks). */
 export function formatPokzCode(b: PokzBuild, withExtras = false, borrowed: string[] = [], locks?: Omit<SkuRules, "code">): string {
+  if (withExtras) b = { ...b, knobsOff: false };   // a SKU's own code always has its knob colors
   if (locks && !withExtras) {
     const on = lockedBy({ code: "", ...locks });
     b = { ...b, fn: { ...b.fn } };
@@ -215,7 +219,8 @@ export function parsePokzCode(raw: string): ParseResult {
         if (dot > 0) build.extra[pair.slice(0, dot)] = pair.slice(dot + 1);
       }
     } else if (k === "K") {
-      const [a, c] = v === "-" ? [] : v.split("_");
+      build.knobsOff = v === "0";
+      const [a, c] = v === "-" || v === "0" ? [] : v.split("_");
       build.knob1 = u(a, DEFAULTS.knob);
       build.knob2 = u(c, DEFAULTS.knob);
     }
