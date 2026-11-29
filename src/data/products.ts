@@ -17,6 +17,7 @@ export const PRODUCTS: Product[] = [
       "/images/products/POKZ_KOII-04.jpg",
     ],
     etsyUrl: "https://www.etsy.com/ca/listing/4446276407/kmdt-pokz-koii-edition-2026-model",
+    kustomizerModelId: "pokz-02",
     kustomizer3d: true,
     inStock: true,
   },
