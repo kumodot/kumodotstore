@@ -181,16 +181,24 @@ export function KustomizerPage() {
             <Fm1Thumb build={{ ...t.build, mode: "case" }} hex={hexOf} tr={trOf} factory={factory} bare />
           </span>
         ));
+  const tabbed = kit.kind === "grid" && searchParams.get("v") !== "2d";   // the 3D POKZ page: its case panel hangs under the card
   const picker = (
-    <div className="flex gap-2 sm:gap-3 justify-center mb-6" role="tablist" aria-label="Choose your product">
-      {KUSTOMIZER_PRODUCTS.map((p, idx) => (
+    // The active card is full size and bright; the others are smaller and dimmed. The Pocket Operator card opens down into
+    // the case panel below it (a folder tab: no bottom border, it overlaps the panel's top border), so the case
+    // buttons read as its sub-options.
+    <div className={`flex gap-2 sm:gap-3 justify-center items-end ${tabbed ? "" : "mb-6"}`} role="tablist" aria-label="Choose your product">
+      {KUSTOMIZER_PRODUCTS.map((p, idx) => {
+        const on = p.id === kit.id;
+        return (
         <button
           key={p.id}
           role="tab"
-          aria-selected={p.id === kit.id}
+          aria-selected={on}
           onClick={() => pickKit(p.id)}
-          className={`group flex-1 max-w-44 border p-1.5 cursor-pointer text-center transition-colors duration-[450ms]
-                      ${p.id === kit.id ? "border-accent bg-surface-card" : "border-border hover:border-accent"}`}
+          className={`group flex-1 max-w-44 p-1.5 cursor-pointer text-center origin-bottom transition-[opacity,transform,border-color] duration-[450ms]
+                      ${on
+                        ? `border-2 border-accent bg-surface-card ${tabbed ? "border-b-0 pb-3 relative z-10 -mb-[2px]" : ""}`
+                        : "border border-border opacity-[0.62] scale-[0.94] hover:opacity-90 hover:border-accent"}`}
         >
           <span className="block overflow-hidden bg-[#050505]">
             <span className="block transition-transform duration-[450ms] ease-[cubic-bezier(.4,0,.2,1)] group-hover:scale-[1.2]">
@@ -200,7 +208,8 @@ export function KustomizerPage() {
           <GlitchTitle as="span" className="ks block text-lg sm:text-xl text-text-primary mt-2" text={p.name.toUpperCase()} auto={false} />
           {!p.launched && <span className="mono block text-accent mt-0.5">coming soon</span>}
         </button>
-      ))}
+        );
+      })}
     </div>
   );
 

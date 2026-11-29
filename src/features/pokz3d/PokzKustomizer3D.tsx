@@ -28,7 +28,7 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.11.4";
+const PROTO_VERSION = "1.12.2";
 // Studio PRINT LOOK sliders: [key, label, min, max, step]
 const LOOK_SLIDERS: [Exclude<keyof PrintLook, "knobLines">, string, number, number, number][] = [
   ["lines", "Lines strength", 0, 0.4, 0.01],
@@ -220,6 +220,15 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     const top = el.getBoundingClientRect().top;
     if (Math.abs(top - 76) > 12) window.setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   };
+  // picking a case: the case panel (and the 3D under it) scrolls up to just under the site header
+  const skuBar = useRef<HTMLDivElement>(null);
+  const toSkuBar = () => {
+    const el = skuBar.current; if (!el) return;
+    const hdr = document.querySelector("nav.sticky, header");   // the site menu bar stays pinned on top
+    const pinned = hdr && /sticky|fixed/.test(getComputedStyle(hdr).position) ? hdr.getBoundingClientRect().height : 0;
+    const y = el.getBoundingClientRect().top + window.scrollY - pinned - 8;
+    if (Math.abs(window.scrollY - y) > 12) window.scrollTo({ top: y, behavior: "smooth" });
+  };
   const toEditorRef = useRef(toEditor);
   toEditorRef.current = toEditor;
   const scene = useRef<PokzScene | null>(null);
@@ -340,6 +349,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   };
   const pickPo = (id: string) => {
     setBuild((b) => ({ ...b, device: id }));
+    scene.current?.focusDevice();   // glide in on the PO's screen so the change is seen
     try { localStorage.setItem(MY_PO, id); } catch { /* private mode */ }
   };
 
@@ -434,12 +444,6 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
 
   return (
     <div className={embedded ? "" : "max-w-7xl 2xl:max-w-[1560px] mx-auto px-4 py-8"}>
-      {import.meta.env.DEV && (
-        <p className="mb-3 text-center text-[11px] text-text-muted">
-          <span className="mono text-accent mr-2">STUDIO</span>
-          POKZ 3D Kustomizer v{PROTO_VERSION}
-        </p>
-      )}
       {!embedded && (
         <div className="text-center mb-4">
           <GlitchTitle as="h1" className="ks text-3xl text-text-primary" text="KUSTOMIZER 3D" />
@@ -447,20 +451,35 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
         </div>
       )}
 
-      {/* the products: one button per SKU made in the Studio (KOII, POKZ-02...). One line, even on a phone: the word
-          "Case" is dropped from the names and the buttons are tighter there */}
-      <div className="flex flex-nowrap justify-center items-center gap-1.5 sm:gap-2 mb-3 sm:mb-5">
-        {shownSkus.filter((x) => showAllSkus || x.sku === skuId).map((x) => (
-          <button key={x.sku} onClick={() => { if (x.sku !== skuId) { setShieldOn(false); scene.current?.resetView(); scene.current?.dropIn(); } applySku(x); }}
-            className={`px-2.5 sm:px-4 py-1.5 sm:py-2 border text-xs sm:text-sm whitespace-nowrap cursor-pointer ${skuId === x.sku ? "border-accent text-text-primary bg-surface-card" : "border-border text-text-secondary hover:border-accent"} ${x.enabled ? "" : "opacity-50"}`}>
-            {x.name.replace(/\s*case$/i, "")}{x.viewOnly && <span className="mono text-[10px] text-text-muted ml-1.5 sm:ml-2">VIEW</span>}{!x.enabled && <span className="mono text-[10px] text-accent ml-2">OFF</span>}
-          </button>
-        ))}
-        {!showAllSkus && shownSkus.length > 1 && (
-          <button onClick={() => setShowAllSkus(true)} className="self-center text-xs text-text-muted underline hover:text-accent cursor-pointer whitespace-nowrap">Other cases</button>
-        )}
-        {!shownSkus.length && <p className="text-xs text-text-muted">No SKUs yet. Make one in the Studio panel below.</p>}
+      {/* the products: one SKU per case made in the Studio (KOII, POKZ-01, POKZ-02). A selection bar inside an orange panel
+          that the "Pocket Operator cases" card above opens into (a folder tab), so the cases read as its sub-options.
+          One line on phones: "Case" is dropped from the names. */}
+      <div ref={skuBar} className={`border-2 border-accent bg-surface-card p-2.5 sm:p-3 mb-3 sm:mb-5 ${embedded ? "max-w-[34.5rem] mx-auto" : ""}`}>
+        <p className="mono text-[11px] text-text-muted mb-1.5">PICK YOUR CASE</p>
+        {shownSkus.length ? (
+          <div className="flex items-stretch gap-2">
+            <div className="flex flex-1 min-w-0 overflow-x-auto border border-border" role="tablist" aria-label="Case model">
+              {shownSkus.filter((x) => showAllSkus || x.sku === skuId).map((x, i) => (
+                <button key={x.sku} role="tab" aria-selected={skuId === x.sku}
+                  onClick={() => { if (x.sku !== skuId) { setShieldOn(false); scene.current?.resetView(); scene.current?.dropIn(); } applySku(x); toSkuBar(); }}
+                  className={`ks flex-1 min-w-[5.5rem] px-1 py-2 sm:py-2.5 text-sm sm:text-lg whitespace-nowrap cursor-pointer transition-colors duration-200 ${i ? "border-l border-border" : ""}
+                    ${skuId === x.sku ? "bg-accent text-surface" : "text-text-secondary hover:text-text-primary hover:bg-surface"} ${x.enabled ? "" : "opacity-50"}`}>
+                  {x.name.replace(/\s*case$/i, "")}{!x.enabled && <span className="mono text-[10px] ml-1.5">OFF</span>}
+                </button>
+              ))}
+            </div>
+            {!showAllSkus && shownSkus.length > 1 && (
+              <button onClick={() => setShowAllSkus(true)} className="self-center text-xs text-text-muted underline hover:text-accent cursor-pointer whitespace-nowrap">Other cases</button>
+            )}
+          </div>
+        ) : <p className="text-xs text-text-muted">No SKUs yet. Make one in the Studio panel below.</p>}
       </div>
+      {import.meta.env.DEV && (
+        <p className="mb-3 text-center text-[11px] text-text-muted">
+          <span className="mono text-accent mr-2">STUDIO</span>
+          POKZ 3D Kustomizer v{PROTO_VERSION}
+        </p>
+      )}
 
       {!padsLocked && <ThemeFilmstrip
         aspect="aspect-[3/4]"

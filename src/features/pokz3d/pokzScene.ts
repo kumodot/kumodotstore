@@ -269,6 +269,7 @@ export class PokzScene {
     this.controls.autoRotateSpeed = 0.6;
     this.controls.addEventListener("start", () => {
       this.camTween = null;
+      this.devFocusDist = 0;
       this.controls.autoRotate = false;
       window.clearTimeout(this.resumeTimer);
     });
@@ -705,6 +706,7 @@ export class PokzScene {
     if (to.distanceTo(this.camera.position) < 0.002 && center.distanceTo(this.controls.target) < 0.002) return;   // already there
     this.controls.autoRotate = false;
     window.clearTimeout(this.resumeTimer);
+    this.devFocusDist = 0;
     this.camTween = { from: this.camera.position.clone(), to, ft: this.controls.target.clone(), tt: center, t: 0 };
   }
 
@@ -721,7 +723,24 @@ export class PokzScene {
     const c = box.getCenter(new THREE.Vector3());
     const shift = c.clone().sub(this.controls.target);
     if (shift.length() < 0.0005) return;
+    this.devFocusDist = 0;
     this.camTween = { from: this.camera.position.clone(), to: this.camera.position.clone().add(shift), ft: this.controls.target.clone(), tt: c, t: 0 };
+  }
+
+  /** A new Pocket Operator picked: keep the current angle, pivot on its screen and come 20% closer, so the change is
+   *  seen (picking again while still there does not zoom further). A fixed camera was tried: the jump in angle felt worse. */
+  private devFocusDist = 0;   // distance used by the last focusDevice, 0 once the camera moves another way
+  focusDevice() {
+    const scr = this.root?.getObjectByName("device_screen");
+    if (!scr) return;
+    const c = new THREE.Box3().setFromObject(scr).getCenter(new THREE.Vector3());
+    const dir = this.camera.position.clone().sub(this.controls.target);
+    const dist = this.devFocusDist || dir.length() * 0.8;
+    this.devFocusDist = dist;
+    const to = c.clone().add(dir.normalize().multiplyScalar(dist));
+    this.controls.autoRotate = false;
+    window.clearTimeout(this.resumeTimer);
+    this.camTween = { from: this.camera.position.clone(), to, ft: this.controls.target.clone(), tt: c, t: 0 };
   }
 
   /** Glide the camera back to the start view (a new SKU starts from the same angle). */
@@ -729,6 +748,7 @@ export class PokzScene {
     if (!this.home) return;
     this.controls.autoRotate = false;
     window.clearTimeout(this.resumeTimer);
+    this.devFocusDist = 0;
     this.camTween = { from: this.camera.position.clone(), to: this.home.pos.clone(), ft: this.controls.target.clone(), tt: this.home.target.clone(), t: 0 };
   }
 
