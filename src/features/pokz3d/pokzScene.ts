@@ -119,7 +119,9 @@ export class PokzScene {
   private ripple: THREE.Mesh | null = null;         // the ring that spreads from under the case when the shield clicks in
   private rippleT = -1;
   private lastT = performance.now();
-  private dropT = -1;                                // a new SKU: the case drops into frame (0 -> 1), -1 = idle
+  private dropT = -1;
+  private home: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;   // the framed start view
+  private camTween: { from: THREE.Vector3; to: THREE.Vector3; ft: THREE.Vector3; tt: THREE.Vector3; t: number } | null = null;                                // a new SKU: the case drops into frame (0 -> 1), -1 = idle
   /** Which edit target a clicked part belongs to (locked parts hand the click to the part that drives them). */
   targetOf: (part: string) => string | null = (p) => p;
   onPick: (target: string | null) => void = () => {};
@@ -182,6 +184,7 @@ export class PokzScene {
     this.controls.autoRotate = true;
     this.controls.autoRotateSpeed = 0.6;
     this.controls.addEventListener("start", () => {
+      this.camTween = null;
       this.controls.autoRotate = false;
       window.clearTimeout(this.resumeTimer);
     });
@@ -342,6 +345,7 @@ export class PokzScene {
     this.controls.target.copy(c);
     this.camera.position.copy(c).add(new THREE.Vector3(0, 0.9, 0.45).normalize().multiplyScalar(dist));
     this.controls.update();
+    this.home = { pos: this.camera.position.clone(), target: c.clone() };
   }
 
   /** Colors per part (tabs included). */
@@ -465,6 +469,7 @@ export class PokzScene {
     this.stepRipple(dt);
     this.stepSpins(dt);
     this.stepDrop(dt);
+    this.stepCam(dt);
     const sh = this.shieldNode;
     if (!sh) return;
     const coming = this.shieldGoal === 1;
@@ -493,6 +498,27 @@ export class PokzScene {
     if (m) m.opacity = 0.95 * Math.min(1, q * 4);
     const logo = this.mats.logo_shield;   // fades in with the shield
     if (logo) { logo.transparent = q < 1; logo.opacity = Math.min(1, q * 4); }
+  }
+
+  /** Glide the camera back to the start view (a new SKU starts from the same angle). */
+  resetView() {
+    if (!this.home) return;
+    this.controls.autoRotate = false;
+    window.clearTimeout(this.resumeTimer);
+    this.camTween = { from: this.camera.position.clone(), to: this.home.pos.clone(), ft: this.controls.target.clone(), tt: this.home.target.clone(), t: 0 };
+  }
+
+  private stepCam(dt: number) {
+    const k = this.camTween;
+    if (!k) return;
+    k.t = Math.min(1, k.t + dt / 0.6);
+    const e = k.t < 0.5 ? 4 * k.t ** 3 : 1 - (-2 * k.t + 2) ** 3 / 2;
+    this.camera.position.lerpVectors(k.from, k.to, e);
+    this.controls.target.lerpVectors(k.ft, k.tt, e);
+    if (k.t >= 1) {
+      this.camTween = null;
+      this.resumeTimer = window.setTimeout(() => (this.controls.autoRotate = true), 4000);
+    }
   }
 
   /** A new SKU on top: the whole case drops into frame with the same snap as the shield (brake, pause, click, ring). */

@@ -26,7 +26,7 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.4.1";
+const PROTO_VERSION = "1.5.2";
 const GLB = `${import.meta.env.BASE_URL}models/pokz/POKZ_site_v0.8.glb`;
 
 // Locked for now: the tabs follow the faceplate and a click on them edits the faceplate.
@@ -408,7 +408,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
       {/* the products: one button per SKU made in the Studio (KOII, POKZ-02...) */}
       <div className="flex flex-wrap justify-center gap-2 mb-5">
         {shownSkus.filter((x) => showAllSkus || x.sku === skuId).map((x) => (
-          <button key={x.sku} onClick={() => { if (x.sku !== skuId) { setShieldOn(false); scene.current?.dropIn(); } applySku(x); }}
+          <button key={x.sku} onClick={() => { if (x.sku !== skuId) { setShieldOn(false); scene.current?.resetView(); scene.current?.dropIn(); } applySku(x); }}
             className={`px-4 py-2 border text-sm cursor-pointer ${skuId === x.sku ? "border-accent text-text-primary bg-surface-card" : "border-border text-text-secondary hover:border-accent"} ${x.enabled ? "" : "opacity-50"}`}>
             {x.name}{x.viewOnly && <span className="mono text-[10px] text-text-muted ml-2">VIEW</span>}{!x.enabled && <span className="mono text-[10px] text-accent ml-2">OFF</span>}
           </button>
@@ -442,6 +442,13 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                 <span className={`ks text-lg sm:text-2xl px-3 py-1 bg-black/60 ${shieldIncluded ? "text-accent" : "text-white"}`}>
                   {shieldIncluded ? "SHIELD INCLUDED" : "SHIELD OPTIONAL"}
                 </span>
+              </div>
+            )}
+            {/* the case being customized, always in view (bottom left, clear of the P.O. tab and the color ring) */}
+            {skuName && (
+              <div className="pointer-events-none absolute left-2 bottom-10 sm:left-3 sm:bottom-11 z-10">
+                <span className="ks block text-lg sm:text-3xl leading-none text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]">{skuName.replace(/[\s_-]*case$/i, "")}</span>
+                {padsOnly && <span className="mono block mt-1 text-[10px] sm:text-xs text-accent">PADS ONLY</span>}
               </div>
             )}
             {/* same note as the FM1 view: the 3D is a light preview, not the print model */}
