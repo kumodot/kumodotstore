@@ -28,7 +28,7 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.11.2";
+const PROTO_VERSION = "1.11.4";
 // Studio PRINT LOOK sliders: [key, label, min, max, step]
 const LOOK_SLIDERS: [Exclude<keyof PrintLook, "knobLines">, string, number, number, number][] = [
   ["lines", "Lines strength", 0, 0.4, 0.01],
@@ -447,16 +447,17 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
         </div>
       )}
 
-      {/* the products: one button per SKU made in the Studio (KOII, POKZ-02...) */}
-      <div className="flex flex-wrap justify-center gap-2 mb-5">
+      {/* the products: one button per SKU made in the Studio (KOII, POKZ-02...). One line, even on a phone: the word
+          "Case" is dropped from the names and the buttons are tighter there */}
+      <div className="flex flex-nowrap justify-center items-center gap-1.5 sm:gap-2 mb-3 sm:mb-5">
         {shownSkus.filter((x) => showAllSkus || x.sku === skuId).map((x) => (
           <button key={x.sku} onClick={() => { if (x.sku !== skuId) { setShieldOn(false); scene.current?.resetView(); scene.current?.dropIn(); } applySku(x); }}
-            className={`px-4 py-2 border text-sm cursor-pointer ${skuId === x.sku ? "border-accent text-text-primary bg-surface-card" : "border-border text-text-secondary hover:border-accent"} ${x.enabled ? "" : "opacity-50"}`}>
-            {x.name}{x.viewOnly && <span className="mono text-[10px] text-text-muted ml-2">VIEW</span>}{!x.enabled && <span className="mono text-[10px] text-accent ml-2">OFF</span>}
+            className={`px-2.5 sm:px-4 py-1.5 sm:py-2 border text-xs sm:text-sm whitespace-nowrap cursor-pointer ${skuId === x.sku ? "border-accent text-text-primary bg-surface-card" : "border-border text-text-secondary hover:border-accent"} ${x.enabled ? "" : "opacity-50"}`}>
+            {x.name.replace(/\s*case$/i, "")}{x.viewOnly && <span className="mono text-[10px] text-text-muted ml-1.5 sm:ml-2">VIEW</span>}{!x.enabled && <span className="mono text-[10px] text-accent ml-2">OFF</span>}
           </button>
         ))}
         {!showAllSkus && shownSkus.length > 1 && (
-          <button onClick={() => setShowAllSkus(true)} className="self-center text-xs text-text-muted underline hover:text-accent cursor-pointer">Other cases</button>
+          <button onClick={() => setShowAllSkus(true)} className="self-center text-xs text-text-muted underline hover:text-accent cursor-pointer whitespace-nowrap">Other cases</button>
         )}
         {!shownSkus.length && <p className="text-xs text-text-muted">No SKUs yet. Make one in the Studio panel below.</p>}
       </div>
