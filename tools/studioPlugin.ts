@@ -4,7 +4,9 @@
 //   write   save a data file straight into src/data
 //   asset   save an uploaded knob model or knob picture (public/models/knobs/*.glb, public/renders/*.webp|png|manifest.json)
 //   status  what changed and is not published yet
-//   publish check the build, commit src/data and push to main (the live site updates in about 90 seconds)
+//   publish check the build, commit src/data and push to main (the live site updates in about 90 seconds), then
+//           refresh the Local Store Manager's data (store-data)
+//   store-data  write the Local Store Manager's lookup tables and test codes (tools/storeData.ts tables/tests --write)
 //
 // Safety: only answers requests from this computer (loopback address and a localhost Host header), only writes
 // existing *.ts files inside src/data (plus new files in the two asset folders above, by strict name), and every action needs a random per-run token that is handed out only to
@@ -19,9 +21,9 @@ import path from "node:path";
 
 interface Step { name: string; ok: boolean; out: string }
 
-function run(cmd: string, args: string[], cwd: string, timeoutMs = 180000): Promise<{ code: number; out: string }> {
+function run(cmd: string, args: string[], cwd: string, timeoutMs = 180000, shell = process.platform === "win32"): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
-    const p = spawn(cmd, args, { cwd, shell: process.platform === "win32" });
+    const p = spawn(cmd, args, { cwd, shell });
     let out = "";
     const timer = setTimeout(() => { p.kill(); out += "\n[timed out]"; }, timeoutMs);
     p.stdout.on("data", (d) => { out += String(d); });
@@ -64,6 +66,14 @@ export function studioPlugin(): Plugin {
       // what the Studio publishes: the data files and the knob models / pictures added from the Studio
       const PUBLISHED = ["src/data", "public/models/knobs", "public/renders"];
       const git = (args: string[]) => run("git", args, root);
+      // the Local Store Manager's data (store_data.json + store_data_tests.json in its app folder), made by the site's own
+      // code with the same Node that runs this server (no shell: the Node path can have spaces)
+      const storeData = async (): Promise<Step> => {
+        const node = (what: string) => run(process.execPath, ["--experimental-strip-types", "--no-warnings", "tools/storeData.ts", what, "--write"], root, 60000, false);
+        const a = await node("tables");
+        const b = a.code === 0 ? await node("tests") : a;
+        return { name: "store manager data", ok: a.code === 0 && b.code === 0, out: [a.out, b === a ? "" : b.out].filter(Boolean).join("\n") };
+      };
 
       server.middlewares.use("/__studio", async (req, res) => {
         try {
@@ -123,6 +133,11 @@ export function studioPlugin(): Plugin {
             return send(res, r.code === 0 ? 200 : 500, { ok: r.code === 0, out: r.out });
           }
 
+          if (req.method === "POST" && url === "/store-data") {
+            const step = await storeData();
+            return send(res, 200, { ok: step.ok, out: step.out });
+          }
+
           if (req.method === "POST" && url === "/publish") {
             const steps: Step[] = [];
             const fail = (name: string, out: string) => { steps.push({ name, ok: false, out }); return send(res, 200, { ok: false, steps }); };
@@ -137,7 +152,7 @@ export function studioPlugin(): Plugin {
 
             await git(["add", "--", ...PUBLISHED]);
             const staged = await git(["diff", "--cached", "--quiet"]);
-            if (staged.code === 0) return send(res, 200, { ok: true, nothing: true, steps });
+            if (staged.code === 0) { steps.push(await storeData()); return send(res, 200, { ok: true, nothing: true, steps }); }
 
             const msgFile = path.join(os.tmpdir(), `studio-msg-${Date.now()}.txt`);
             fs.writeFileSync(msgFile, "data: update from the Store Studio\n");
@@ -149,6 +164,7 @@ export function studioPlugin(): Plugin {
             const push = await git(["push", "origin", "main"]);
             if (push.code !== 0) return fail("push", push.out);
             steps.push({ name: "push", ok: true, out: "" });
+            steps.push(await storeData());   // the site is live, now the Store Manager gets the same data (a failure here does not undo the publish)
             return send(res, 200, { ok: true, steps });
           }
 

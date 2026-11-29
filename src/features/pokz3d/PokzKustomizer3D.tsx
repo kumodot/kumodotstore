@@ -28,7 +28,7 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.12.2";
+const PROTO_VERSION = "1.13.0";
 // Studio PRINT LOOK sliders: [key, label, min, max, step]
 const LOOK_SLIDERS: [Exclude<keyof PrintLook, "knobLines">, string, number, number, number][] = [
   ["lines", "Lines strength", 0, 0.4, 0.01],
@@ -187,7 +187,8 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   const [locks, setLocks] = useState<string[]>([]);
   const [hidden, setHidden] = useState<string[]>([]);
   const [links, setLinks] = useState<Record<string, string>>({});
-  const [shieldIncluded, setShieldIncluded] = useState(false);   // follower part -> the part whose color it copies
+  const [shieldIncluded, setShieldIncluded] = useState(false);
+  const [knobsIncluded, setKnobsIncluded] = useState(false);   // knobs are an add-on (like the shield) unless the SKU says included   // follower part -> the part whose color it copies
   const [viewOnly, setViewOnly] = useState(false);
   const [skuEnabled, setSkuEnabled] = useState(true);
   const [skuName, setSkuName] = useState("");
@@ -221,12 +222,15 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
     if (Math.abs(top - 76) > 12) window.setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   };
   // picking a case: the case panel (and the 3D under it) scrolls up to just under the site header
+  // (phones: the buttons themselves go right under the menu, the "PICK YOUR CASE" label and panel edge scroll out of view)
   const skuBar = useRef<HTMLDivElement>(null);
+  const skuRow = useRef<HTMLDivElement>(null);
   const toSkuBar = () => {
-    const el = skuBar.current; if (!el) return;
+    const phone = window.matchMedia("(max-width: 639px)").matches;
+    const el = phone ? skuRow.current : skuBar.current; if (!el) return;
     const hdr = document.querySelector("nav.sticky, header");   // the site menu bar stays pinned on top
     const pinned = hdr && /sticky|fixed/.test(getComputedStyle(hdr).position) ? hdr.getBoundingClientRect().height : 0;
-    const y = el.getBoundingClientRect().top + window.scrollY - pinned - 8;
+    const y = el.getBoundingClientRect().top + window.scrollY - pinned - (phone ? 0 : 8);
     if (Math.abs(window.scrollY - y) > 12) window.scrollTo({ top: y, behavior: "smooth" });
   };
   const toEditorRef = useRef(toEditor);
@@ -357,7 +361,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   const applySku = (x: PokzSku) => {
     const r = parsePokzCode(x.code);
     if (r.ok) setBuild((b) => ({ ...r.build, sku: x.sku, device: b.device }));
-    setSkuId(x.sku); setLocks(x.locks); setHidden(x.hidden); setViewOnly(x.viewOnly); setLinks(x.links ?? {}); setShieldIncluded(!!x.shieldIncluded);
+    setSkuId(x.sku); setLocks(x.locks); setHidden(x.hidden); setViewOnly(x.viewOnly); setLinks(x.links ?? {}); setShieldIncluded(!!x.shieldIncluded); setKnobsIncluded(!!x.knobsIncluded);
     setSkuEnabled(x.enabled); setSkuName(x.name); setSkuDraft(x.sku);
     setSel(null);
     try { sessionStorage.setItem(LAST_SKU, x.sku); } catch { /* no storage */ }
@@ -386,6 +390,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
       code: formatPokzCode({ ...withLinks(build, links), sku: clean }, true), locks: [...locks], hidden: [...hidden],
       ...(Object.keys(links).length ? { links: { ...links } } : {}),
       ...(shieldIncluded ? { shieldIncluded: true } : {}),
+      ...(knobsIncluded ? { knobsIncluded: true } : {}),
     };
     const list = asNew ? [...skus, entry] : skus.map((k) => (k.sku === clean ? entry : k));
     try { sessionStorage.setItem(LAST_SKU, clean); } catch { /* no storage */ }
@@ -440,6 +445,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
 
   // a view-only case: nothing to click, say so instead of "click a part"
   const viewing = rules && !padsOnly && viewOnly;
+  const knobFocus = !viewing && !padsOnly && ["knob1", "knob2", "lever_handle"].includes(sel ?? hover ?? "");
   const shownLabel = viewing ? "VIEW ONLY" : hover ? partLabel(hover, build.knobs) : sel ? partLabel(sel, build.knobs) : "CLICK A PART";
 
   return (
@@ -458,7 +464,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
         <p className="mono text-[11px] text-text-muted mb-1.5">PICK YOUR CASE</p>
         {shownSkus.length ? (
           <div className="flex items-stretch gap-2">
-            <div className="flex flex-1 min-w-0 overflow-x-auto border border-border" role="tablist" aria-label="Case model">
+            <div ref={skuRow} className="flex flex-1 min-w-0 overflow-x-auto border border-border" role="tablist" aria-label="Case model">
               {shownSkus.filter((x) => showAllSkus || x.sku === skuId).map((x, i) => (
                 <button key={x.sku} role="tab" aria-selected={skuId === x.sku}
                   onClick={() => { if (x.sku !== skuId) { setShieldOn(false); scene.current?.resetView(); scene.current?.dropIn(); } applySku(x); toSkuBar(); }}
@@ -499,11 +505,20 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
           <div className="relative" data-keep-radial>
             <div ref={host} className="w-full h-[46vh] min-h-[280px] sm:h-auto sm:aspect-[4/3] sm:max-h-[32vh] lg:max-h-none rounded-xl overflow-hidden border border-border bg-[#1f2125]" />
             {loading && <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-text-muted">Loading 3D preview…</p>}
-            {shieldOn && (
-              <div className="pointer-events-none absolute inset-x-0 top-12 flex justify-center z-10">
-                <span className={`ks text-lg sm:text-2xl px-3 py-1 bg-black/60 ${shieldIncluded ? "text-accent" : "text-white"}`}>
-                  {shieldIncluded ? "SHIELD INCLUDED" : "SHIELD OPTIONAL"}
-                </span>
+            {/* add-ons that are not part of the case: the shield (while it is on) and the knobs (while one is picked or
+                pointed at) say whether this product includes them */}
+            {(shieldOn || knobFocus) && (
+              <div className="pointer-events-none absolute inset-x-0 top-12 flex flex-col items-center gap-1.5 z-10">
+                {shieldOn && (
+                  <span className={`ks text-lg sm:text-2xl px-3 py-1 bg-black/60 ${shieldIncluded ? "text-accent" : "text-white"}`}>
+                    {shieldIncluded ? "SHIELD INCLUDED" : "SHIELD OPTIONAL"}
+                  </span>
+                )}
+                {knobFocus && (
+                  <span className={`ks text-lg sm:text-2xl px-3 py-1 bg-black/60 ${knobsIncluded ? "text-accent" : "text-white"}`}>
+                    {knobsIncluded ? "KNOBS INCLUDED" : "KNOBS OPTIONAL"}
+                  </span>
+                )}
               </div>
             )}
             {/* the case being customized: bottom right, in the space the start view leaves free (the case sits on the left).
@@ -759,6 +774,10 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
               <label className="flex items-center gap-2 text-sm text-text-primary cursor-pointer">
                 <input type="checkbox" checked={shieldIncluded} onChange={(e) => setShieldIncluded(e.target.checked)} className="accent-[#FF5A1F]" />
                 Shield included (else "Check with the Shield" shows SHIELD OPTIONAL)
+              </label>
+              <label className="flex items-center gap-2 text-sm text-text-primary cursor-pointer">
+                <input type="checkbox" checked={knobsIncluded} onChange={(e) => setKnobsIncluded(e.target.checked)} className="accent-[#FF5A1F]" />
+                Knobs included (else picking a knob shows KNOBS OPTIONAL)
               </label>
 
               <div className="flex flex-wrap gap-2">

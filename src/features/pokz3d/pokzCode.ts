@@ -21,7 +21,8 @@
 //   E  extra parts   model details (badges, masks...): name.COLOR pairs joined by ",". Only in the SKU's own saved code:
 //                    an order names its SKU in T, and the SKU already knows these colors, so orders leave E out.
 //   X  extras        reserved for locked parts (badge, tabs, battery cover). Not written yet.
-// The last field is a checksum of everything before it (same math as the FM1 code).
+// The last field is a checksum of everything before it: a = 7, then a = (a*31 + charCode) % 1296 per character,
+// base 36, 2 chars. Same formula as the FM1 code but a different start (FM1 starts at 0), so the two never mix.
 
 export const PK_VERSION = "PK1";
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  studioAvailable, studioDiscard, studioPublish, studioStatus,
+  studioAvailable, studioDiscard, studioPublish, studioStatus, studioStoreData,
   type PublishResult, type StudioStatus,
 } from "./studioApi.ts";
 
@@ -20,6 +20,7 @@ export function StudioBar() {
   const [busy, setBusy] = useState<"publish" | "discard" | null>(null);
   const [confirm, setConfirm] = useState<"publish" | "discard" | null>(null);
   const [result, setResult] = useState<PublishResult | null>(null);
+  const [smMsg, setSmMsg] = useState<{ ok: boolean; text: string } | null>(null);   // Store Manager data refresh
 
   const refresh = useCallback(async () => {
     const ok = await studioAvailable();
@@ -63,7 +64,7 @@ export function StudioBar() {
           <ol className="text-sm text-text-secondary space-y-1 list-decimal list-inside mb-3">
             <li>Change things in the tabs below and press <b>Export</b>: it saves straight into the store files.</li>
             <li>Use the <b>Preview</b> buttons to see the store with your changes (this is your computer, nobody else sees it).</li>
-            <li>When it looks right, press <b>Publish</b>. The live site updates in about 90 seconds.</li>
+            <li>When it looks right, press <b>Publish</b>. The live site updates in about 90 seconds, and the Store Manager gets the new colors, products and SKUs too.</li>
           </ol>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -115,6 +116,17 @@ export function StudioBar() {
                   {busy === "publish" ? "Publishing…" : "Publish to live site"}
                 </button>
                 <button
+                  disabled={busy !== null}
+                  onClick={async () => {
+                    setSmMsg(null);
+                    const r = await studioStoreData();
+                    setSmMsg(r?.ok ? { ok: true, text: "Store Manager data updated." } : { ok: false, text: r?.out || "Could not update the Store Manager data." });
+                  }}
+                  title="Writes store_data.json and store_data_tests.json into the Local Store Manager's app folder"
+                  className="px-4 min-h-11 border border-border-light text-text-primary hover:border-accent hover:text-accent cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                  Update Store Manager data
+                </button>
+                <button
                   disabled={changed === 0 || busy !== null}
                   onClick={() => setConfirm("discard")}
                   className="px-4 min-h-11 border border-border-light text-text-muted hover:text-text-primary cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
@@ -124,6 +136,12 @@ export function StudioBar() {
             )}
           </div>
 
+          {smMsg && <p className={`mt-2 text-sm ${smMsg.ok ? "text-green-400" : "text-red-400"}`}>{smMsg.text}</p>}
+          {result && (
+            result.ok && result.steps.some((s) => s.name === "store manager data" && !s.ok) && (
+              <p className="mt-2 text-sm text-red-400">Published, but the Store Manager data was not updated. Press "Update Store Manager data".</p>
+            )
+          )}
           {result && (
             <div className={`mt-3 p-3 text-sm border ${result.ok ? "border-green-500/40 text-green-400" : "border-red-500/40 text-red-400"}`}>
               {result.ok

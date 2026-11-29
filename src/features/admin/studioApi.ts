@@ -35,6 +35,8 @@ export const studioStatus = () => call<StudioStatus>("/status", "GET");
 export interface PublishResult { ok: boolean; nothing?: boolean; steps: { name: string; ok: boolean; out: string }[] }
 export const studioPublish = () => call<PublishResult>("/publish", "POST", {});
 export const studioDiscard = () => call<{ ok: boolean }>("/discard", "POST", {});
+/** Refresh the Local Store Manager's data (colors, products, SKUs, order-code tests) from the store files. */
+export const studioStoreData = () => call<{ ok: boolean; out: string }>("/store-data", "POST", {});
 
 /** Save an uploaded file under public/ (only models/knobs/*.glb, renders/*.webp|png and renders/manifest.json). */
 export async function studioAsset(file: string, data: ArrayBuffer): Promise<boolean> {

@@ -13,6 +13,8 @@ const HEAD = `// Pocket Operator SKUs, made in the Store Studio (3D Kustomizer, 
 // links: part -> the part whose color it always copies (POKZ-01: { bezel: "FACEPLATE" }). Clicking a linked part edits its leader.
 // shieldIncluded: the shield comes with this product ("Check with the Shield" says SHIELD INCLUDED, else SHIELD OPTIONAL).
 //   The shield is an Etsy option: it never goes in the order code.
+// knobsIncluded: the knobs come with this product (picking a knob says KNOBS INCLUDED, else KNOBS OPTIONAL: an add-on,
+//   like the shield). Their colors still go in the order code (K=), so they print right when the buyer adds them.
 // hidden: GLB nodes (top level) that do not show on this SKU. Parts tagged for another model (_koii, _pokz02...) hide on their own.
 export interface PokzSku {
   sku: string;
@@ -24,6 +26,7 @@ export interface PokzSku {
   hidden: string[];
   links?: Record<string, string>;
   shieldIncluded?: boolean;
+  knobsIncluded?: boolean;
 }
 `;
 

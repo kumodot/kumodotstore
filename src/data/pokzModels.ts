@@ -8,6 +8,8 @@
 // links: part -> the part whose color it always copies (POKZ-01: { bezel: "FACEPLATE" }). Clicking a linked part edits its leader.
 // shieldIncluded: the shield comes with this product ("Check with the Shield" says SHIELD INCLUDED, else SHIELD OPTIONAL).
 //   The shield is an Etsy option: it never goes in the order code.
+// knobsIncluded: the knobs come with this product (picking a knob says KNOBS INCLUDED, else KNOBS OPTIONAL: an add-on,
+//   like the shield). Their colors still go in the order code (K=), so they print right when the buyer adds them.
 // hidden: GLB nodes (top level) that do not show on this SKU. Parts tagged for another model (_koii, _pokz02...) hide on their own.
 export interface PokzSku {
   sku: string;
@@ -19,10 +21,11 @@ export interface PokzSku {
   hidden: string[];
   links?: Record<string, string>;
   shieldIncluded?: boolean;
+  knobsIncluded?: boolean;
 }
 
 export const POKZ_SKUS: PokzSku[] = [
-  {"sku":"pokz-01","name":"POKZ_01 Case","enabled":true,"viewOnly":false,"code":"RD_RD_RD_RD/OR_OR_OR_OR/YE_YE_YE_YE/WH_WH_WH_WH|PK1|M=P1|T=pokz-01|D=po33|B=LG_OR_DG_OR_DG_OR|P=LG|L=-|C=PU_DG_-_PU|K=RD_DG|E=badge_jp_koii.OR,mask_mic_pokz02_koii.DG,mask_pads_koii.MG,logo_bat.OR|RA","locks":["back","pads_led","fn","knob1","knob2","btn_play"],"hidden":[],"links":{"bezel":"FACEPLATE"}},
+  {"sku":"pokz-01","name":"POKZ_01 Case","enabled":true,"viewOnly":false,"code":"RD_RD_RD_RD/OR_OR_OR_OR/YE_YE_YE_YE/WH_WH_WH_WH|PK1|M=P1|T=pokz-01|D=-|B=LG_OR_DG_OR_DG_OR|P=LG|L=-|C=PU_DG_-_PU|K=RD_DG|E=badge_jp_koii.OR,mask_mic_pokz02_koii.DG,mask_pads_koii.MG,logo_bat.OR|HI","locks":["back","pads_led","fn","btn_play"],"hidden":[],"links":{"bezel":"FACEPLATE"}},
   {"sku":"pokz-02","name":"POKZ_02 Case","enabled":true,"viewOnly":false,"code":"RD_RD_RD_RD/OR_OR_OR_OR/YE_YE_YE_YE/WH_WH_WH_WH|PK1|M=P2|T=pokz-02|D=po33|B=LG_OR_DG_OR_-_OR|P=LG|L=-|C=MG_DG_-_DG|K=OR_DG|E=badge_jp_koii.OR,mask_mic_pokz02_koii.DG,mask_pads_koii.MG,logo_bat.OR,badge_jp_pokz02.OR|VA","locks":["bezel","knob2","knob1","back","pads_led","fn","btn_play","FACEPLATE"],"hidden":["mask_pads_koii"]},
   {"sku":"pokz-koii","name":"POKZ-KOII","enabled":true,"viewOnly":true,"code":"LG_BK_BK_BK/LG_BK_BK_BK/LG_BK_BK_BK/LG_BK_BK_BK|PK1|M=K2|T=pokz-koii|D=-|B=LG_OR_DG_OR_-_OR|P=LG|L=-|C=LG_DG_-_DG|K=OR_DG|E=badge_jp_koii.OR,mask_mic_pokz02_koii.DG,mask_pads_koii.MG,logo_bat.OR|GS","locks":[],"hidden":[],"shieldIncluded":true},
 ];
