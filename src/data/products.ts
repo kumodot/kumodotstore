@@ -131,5 +131,23 @@ export const PRODUCTS: Product[] = [
     inStock: false,
     listed: false,
     soon: true,
+  },
+  {
+    id: "pokz_knobs_lever",
+    slug: "pokz_knobs_lever",
+    sortOrder: 99,
+    name: "POKZ-KNOBS&LEVER",
+    shortDescription: "Enhance your Pocket Operator experience with this precision knob and lever set, custom-designed to improve grip and control without breaking the minimalist aesthetic. Works seamlessly with all P.O. models and all our case designs.",
+    price: 15,
+    currency: "CAD",
+    categories: ["PO"],
+    images: [
+      "/images/products/pokz_knobs_lever-01.jpg",
+      "/images/products/pokz_knobs_lever-02.jpg",
+    ],
+    etsyUrl: "https://www.etsy.com/ca/listing/930555710/kmdt-pocket-operator-knobslever-2026",
+    kustomizerModelId: "pokz-02",
+    kustomizer3d: true,
+    inStock: true,
   }
 ];

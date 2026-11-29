@@ -3,7 +3,7 @@
 // The Studio panel (SKUs: colors, locks, parts that show) only exists on the local dev server. Version: PROTO_VERSION below.
 // Same editing flow as the FM1 Kustomizer: click a part, brackets on it, the color ring opens, pick.
 // The live 2D page is not touched.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { playGlitch } from "@/utils/glitchSound.ts";
 import { TEMPLATES } from "@/data/templates.ts";
 import { colorsStore } from "@/data/colorsStore.ts";
@@ -28,7 +28,7 @@ import {
   type FnButton, type KnobConfig, type ModelCode, type PokzBuild,
 } from "./pokzCode.ts";
 
-const PROTO_VERSION = "1.16.1";
+const PROTO_VERSION = "1.17.0";
 // Studio PRINT LOOK sliders: [key, label, min, max, step]
 const LOOK_SLIDERS: [Exclude<keyof PrintLook, "knobLines">, string, number, number, number][] = [
   ["lines", "Lines strength", 0, 0.4, 0.01],
@@ -166,6 +166,22 @@ function sceneColors(b: PokzBuild): Record<string, string> {
 }
 
 
+/** An Etsy link without the tracking bits (?transaction_id=... from a copied order). "" when it is not a web link. */
+const cleanUrl = (u: string) => {
+  const t = u.trim();
+  if (!/^https?:\/\//i.test(t)) return "";
+  try { const x = new URL(t); return `${x.origin}${x.pathname}`; } catch { return ""; }
+};
+
+/** SHIELD / KNOBS INCLUDED or OPTIONAL over the 3D. Optional with a listing: the note is a link to it. */
+function AddOnNote({ what, included, url }: { what: string; included: boolean; url: string }) {
+  const cls = `ks text-lg sm:text-2xl px-3 py-1 bg-black/60 ${included ? "text-accent" : "text-white"}`;
+  const link = !included && cleanUrl(url);
+  return link
+    ? <a href={link} target="_blank" rel="noopener noreferrer" className={`${cls} pointer-events-auto underline decoration-accent underline-offset-4 hover:text-accent`}>{what} OPTIONAL ↗</a>
+    : <span className={cls}>{what} {included ? "INCLUDED" : "OPTIONAL"}</span>;
+}
+
 export function PokzKustomizer3D({ embedded = false, initialCode = null, startSku = null, startPadsOnly = false, onAddToCart, editMode = false }: {
   embedded?: boolean;                        // inside the Kustomizer page (it draws the title and the product cards)
   initialCode?: string | null;               // ?code= from the cart's "edit" link, or an old 2D code
@@ -189,7 +205,12 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   const [links, setLinks] = useState<Record<string, string>>({});
   const [shieldIncluded, setShieldIncluded] = useState(false);
   const [knobsIncluded, setKnobsIncluded] = useState(false);
-  const [borrowed, setBorrowed] = useState<string[]>([]);   // Studio: parts of other models this SKU shows anyway   // knobs are an add-on (like the shield) unless the SKU says included   // follower part -> the part whose color it copies
+  const [borrowed, setBorrowed] = useState<string[]>([]);
+  // the store products that sell the shield / knobs add-ons: the OPTIONAL notes link to their Etsy listings
+  const [shieldProduct, setShieldProduct] = useState("");
+  const [knobsProduct, setKnobsProduct] = useState("");
+  const listingOf = (id: string) => PRODUCTS.find((p) => p.id === id)?.etsyUrl ?? "";
+  const shieldUrl = listingOf(shieldProduct), knobsUrl = listingOf(knobsProduct);   // Studio: parts of other models this SKU shows anyway   // knobs are an add-on (like the shield) unless the SKU says included   // follower part -> the part whose color it copies
   const [viewOnly, setViewOnly] = useState(false);
   const [skuEnabled, setSkuEnabled] = useState(true);
   const [skuName, setSkuName] = useState("");
@@ -376,7 +397,7 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
   const applySku = (x: PokzSku) => {
     const r = parsePokzCode(x.code);
     if (r.ok) setBuild((b) => ({ ...r.build, sku: x.sku, device: b.device }));
-    setSkuId(x.sku); setLocks(x.locks); setHidden(x.hidden); setViewOnly(x.viewOnly); setLinks(x.links ?? {}); setShieldIncluded(!!x.shieldIncluded); setKnobsIncluded(!!x.knobsIncluded); setBorrowed(x.borrowed ?? []);
+    setSkuId(x.sku); setLocks(x.locks); setHidden(x.hidden); setViewOnly(x.viewOnly); setLinks(x.links ?? {}); setShieldIncluded(!!x.shieldIncluded); setKnobsIncluded(!!x.knobsIncluded); setBorrowed(x.borrowed ?? []); setShieldProduct(x.shieldProduct ?? ""); setKnobsProduct(x.knobsProduct ?? "");
     // knobs as an add-on (not included, not locked): they start left out, the buyer adds them with "Add custom knobs"
     const knobsAddOn = !x.knobsIncluded && !x.viewOnly && !(x.locks.includes("knob1") && x.locks.includes("knob2"));
     setBuild((b) => ({ ...b, knobsOff: knobsAddOn }));
@@ -411,6 +432,8 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
       ...(shieldIncluded ? { shieldIncluded: true } : {}),
       ...(knobsIncluded ? { knobsIncluded: true } : {}),
       ...(borrowed.length ? { borrowed: [...borrowed] } : {}),
+      ...(shieldProduct ? { shieldProduct } : {}),
+      ...(knobsProduct ? { knobsProduct } : {}),
     };
     const list = asNew ? [...skus, entry] : skus.map((k) => (k.sku === clean ? entry : k));
     try { sessionStorage.setItem(LAST_SKU, clean); } catch { /* no storage */ }
@@ -530,16 +553,8 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                 pointed at) say whether this product includes them */}
             {(shieldOn || knobFocus) && (
               <div className="pointer-events-none absolute inset-x-0 top-12 flex flex-col items-center gap-1.5 z-10">
-                {shieldOn && (
-                  <span className={`ks text-lg sm:text-2xl px-3 py-1 bg-black/60 ${shieldIncluded ? "text-accent" : "text-white"}`}>
-                    {shieldIncluded ? "SHIELD INCLUDED" : "SHIELD OPTIONAL"}
-                  </span>
-                )}
-                {knobFocus && (
-                  <span className={`ks text-lg sm:text-2xl px-3 py-1 bg-black/60 ${knobsIncluded ? "text-accent" : "text-white"}`}>
-                    {knobsIncluded ? "KNOBS INCLUDED" : "KNOBS OPTIONAL"}
-                  </span>
-                )}
+                {shieldOn && <AddOnNote what="SHIELD" included={shieldIncluded} url={shieldUrl} />}
+                {knobFocus && <AddOnNote what="KNOBS" included={knobsIncluded} url={knobsUrl} />}
               </div>
             )}
             {/* the case being customized: bottom right, in the space the start view leaves free (the case sits on the left).
@@ -637,6 +652,10 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                     className={`px-3 min-h-8 border text-xs cursor-pointer ${!build.knobsOff ? "border-accent text-accent" : "border-border text-text-secondary hover:border-accent"}`}>
                     {build.knobsOff ? "Add custom knobs (sold separately)" : "Remove the knobs"}
                   </button>
+                )}
+                {knobsAddOn && cleanUrl(knobsUrl) && (
+                  <a href={cleanUrl(knobsUrl)} target="_blank" rel="noopener noreferrer"
+                    className="self-center text-xs text-text-muted underline hover:text-accent">Get the knobs on Etsy ↗</a>
                 )}
                 <button onClick={() => setShieldOn(!shieldOn)}
                   className={`px-3 min-h-8 border text-xs cursor-pointer ${shieldOn ? "border-accent text-accent" : "border-border text-text-secondary hover:border-accent"}`}>
@@ -828,6 +847,19 @@ export function PokzKustomizer3D({ embedded = false, initialCode = null, startSk
                 <input type="checkbox" checked={knobsIncluded} onChange={(e) => setKnobsIncluded(e.target.checked)} className="accent-[#FF5A1F]" />
                 Knobs included (else picking a knob shows KNOBS OPTIONAL)
               </label>
+              <div className="grid grid-cols-[110px_1fr] gap-2 items-center">
+                {/* the add-on products (Products tab): SHIELD OPTIONAL / KNOBS OPTIONAL link to their Etsy listing */}
+                {([["shield-product", "SHIELD PRODUCT", shieldProduct, setShieldProduct], ["knobs-product", "KNOBS PRODUCT", knobsProduct, setKnobsProduct]] as const).map(([id, label, value, set]) => (
+                  <Fragment key={id}>
+                    <label className="mono text-text-muted" htmlFor={id}>{label}</label>
+                    <select id={id} value={value} onChange={(e) => set(e.target.value)} style={{ minWidth: 0, width: "100%" }}
+                      className="p-2 bg-surface-card border border-border text-text-primary text-xs focus:border-accent focus:outline-none cursor-pointer">
+                      <option value="">No link</option>
+                      {PRODUCTS.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.id}){p.etsyUrl ? "" : " · no Etsy link"}</option>)}
+                    </select>
+                  </Fragment>
+                ))}
+              </div>
 
               <div className="flex flex-wrap gap-2">
                 {skus.some((k) => k.sku === skuDraft) && (
