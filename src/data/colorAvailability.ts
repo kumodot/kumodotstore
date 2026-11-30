@@ -9,7 +9,7 @@
 // "fm1-knobs" (FM1_Kz knob bodies and caps) and "pokz" (Pocket Operator cases), "pokz-shield" (Pocket Operator shield). Ids: RD Red, OR Orange, YE Yellow, GR Green, IB Ice Blue, BL Blue,
 // PU Purple, LG Light Gray, MG Medium Gray, DG Dark Gray, WH White, BK Black, GD Gold.
 export const COLOR_LIMITS: Record<string, string[] | undefined> = {
-  "fm1-case": ["OR", "YS", "DP", "PU", "LG", "DG", "BK"],
+  "fm1-case": ["RD", "OR", "YS", "DP", "PU", "LG", "DG", "BK"],
   "fm1-knobs": ["RD", "OR", "YE", "YS", "GR", "IB", "BL", "DP", "PU", "WH", "LG", "DG", "BK", "TW", "TO"],
   "pokz": ["RD", "OR", "YE", "YS", "GR", "IB", "BL", "DP", "PU", "WH", "LG", "MG", "DG", "BK", "TW", "TO"],
   "pokz-shield": ["TW", "TO"],
