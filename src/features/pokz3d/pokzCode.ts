@@ -61,6 +61,8 @@ export interface PokzBuild {
   knob2: string;                           // slot 2: always a knob
   handle: string;                          // the lever handle
   lever: string;                           // the lever body (knobs & lever kit only; cases ship with 2 knobs)
+  kitKnob1: string;                        // the knobs & lever kit's own 2 knobs: a separate product, so their colors are
+  kitKnob2: string;                        //   kept apart from the case's knobs (knob1 / knob2)
   extra: Record<string, string>;           // GLB parts outside the fixed list (badge_jp_koii, mask_pads_pokz02...): their color
   knobs: KnobConfig;
   knobsOff?: boolean;                      // no knobs ordered (K=0): knobs are an add-on on this SKU and the buyer left them out
@@ -96,6 +98,8 @@ export const defaultBuild = (pads: string[]): PokzBuild => ({
   knob2: DEFAULTS.knob,
   handle: DEFAULTS.handle,
   lever: DEFAULTS.lever,
+  kitKnob1: DEFAULTS.knob,
+  kitKnob2: DEFAULTS.knob,
   extra: {},
   knobs: "KK",
 });
@@ -178,14 +182,23 @@ export function formatPokzCode(b: PokzBuild, withExtras = false, borrowed: strin
 // Knobs & lever kit (the separate listing, ?mode=knobs): its own code, it can never load as a case.
 //   PKK1|K=<knob1>_<knob2>|V=<lever body>|H=<lever handle>|<check>     (same checksum as PK1, start 7)
 export const KIT_VERSION = "PKK1";
-export const isKnobKit = (raw: string) => raw.replace(/\s/g, "").startsWith(`${KIT_VERSION}|`);   // copied codes come with line breaks
+// copied from the order box: line breaks, and a "/" at the end of a line or before a "|" (same clean-up as parsePokzCode)
+const cleanKit = (raw: string) => raw.replace(/\s/g, "").replace(/\/+(?=\|)/g, "").replace(/\/+$/, "");
+export const isKnobKit = (raw: string) => cleanKit(raw).startsWith(`${KIT_VERSION}|`);
+/** The kit's code from a build: its own knobs (kitKnob1/2), never the case's. */
+export const kitOf = (b: PokzBuild) => ({ knob1: b.kitKnob1, knob2: b.kitKnob2, lever: b.lever, handle: b.handle });
+/** Finds a knobs & lever code inside any pasted text (an order can hold a case code and a kit code). "" when none. */
+export function findKnobKit(raw: string): string {
+  const m = cleanKit(raw).match(/PKK1\|K=[^|]*\|V=[^|]*\|H=[^|]*\|[0-9A-Z]{2}/);
+  return m ? m[0] : "";
+}
 export function formatKnobKit(b: Pick<PokzBuild, "knob1" | "knob2" | "lever" | "handle">): string {
   const body = [KIT_VERSION, `K=${b.knob1}_${b.knob2}`, `V=${b.lever}`, `H=${b.handle}`].join("|");
   return `${body}|${checksum(body)}`;
 }
 export type KitResult = { ok: true; knob1: string; knob2: string; lever: string; handle: string } | { ok: false; error: string };
 export function parseKnobKit(raw: string): KitResult {
-  const parts = raw.replace(/\s/g, "").split("|");
+  const parts = cleanKit(raw).split("|");
   if (parts[0] !== KIT_VERSION) return { ok: false, error: "Not a knobs & lever code (it should start with PKK1)." };
   const ck = parts[parts.length - 1];
   if (checksum(parts.slice(0, -1).join("|")) !== ck) return { ok: false, error: "The code was changed by hand (checksum does not match)." };

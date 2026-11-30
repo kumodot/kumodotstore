@@ -58,6 +58,15 @@ function mergeWithDefaults(saved: FilamentColor[] | null): FilamentColor[] {
 
 let _colors: FilamentColor[] = mergeWithDefaults(loadFromStorage());
 
+// a color edited in another tab (the Studio's Colors tab) reaches this one too: reload and redraw
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key !== STORAGE_KEY) return;
+    _colors = mergeWithDefaults(loadFromStorage());
+    notify();
+  });
+}
+
 export const colorsStore = {
   subscribe(listener: Listener) {
     listeners.add(listener);

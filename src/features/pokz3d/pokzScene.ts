@@ -647,7 +647,15 @@ export class PokzScene {
     const knob = this.root?.getObjectByName("KNOB");
     if (knob) knob.visible = shown;
     if (!changed || !shown || !this.root) return;
-    for (const [n, slot] of [[cfg === "LK" ? this.lever : this.knobOn1, 1], [knob, 2]] as [THREE.Object3D | null, 1 | 2][]) {
+    this.spinKnobs();
+  }
+
+  /** The knobs on the two slots spin once around (a new case picked, knobs added...). Nothing when they are hidden. */
+  spinKnobs() {
+    if (!this.root || !this.knobsShown) return;
+    const knob = this.root.getObjectByName("KNOB");
+    const cfg = this.knobCfg ?? "KK";
+    for (const [n, slot] of [[cfg === "LK" ? this.lever : this.knobOn1, 1], [knob, 2]] as [THREE.Object3D | null | undefined, 1 | 2][]) {
       const c = this.slotCenter[slot];
       if (!n || !n.parent || !c || this.spins.some((x) => x.node === n)) continue;
       // spin around the vertical line through the slot's placeholder center (the lever's real axis), in the parent's space

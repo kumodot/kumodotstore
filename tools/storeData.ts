@@ -144,6 +144,7 @@ function tests() {
   }
   const kit = formatKnobKit({ knob1: "OR", knob2: "DG", lever: "WH", handle: "RD" });
   cases.push({ name: "knobs & lever kit", code: kit, note: "PKK1: lever body (V), lever handle (H), knob 1 and knob 2 (K). Its own product, never a case" });
+  cases.push({ name: "knobs & lever kit, copied from Etsy", code: kit.replace("|", "/\n|"), note: "a line break and a / after PKK1 are ignored, like on case codes" });
   cases.push({ name: "knobs & lever kit, wrong checksum", code: kit.slice(0, -1) + (kit.endsWith("0") ? "1" : "0"), note: "must be an error" });
   const theme = FM1_THEMES[0]?.code;
   if (theme) {
