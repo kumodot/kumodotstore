@@ -156,6 +156,11 @@ export function Fm1ThemesAdmin() {
                       className="w-4 h-4 accent-[#FF5A1F] cursor-pointer" />
                     Enabled {t.enabled === false && <span className="text-red-400">(hidden on the site)</span>}
                   </label>
+                  <label className="inline-flex items-center gap-2 text-xs text-text-primary cursor-pointer">
+                    <input type="checkbox" checked={!!t.viewOnly} onChange={(e) => update(i, { viewOnly: e.target.checked || undefined })}
+                      className="w-4 h-4 accent-[#FF5A1F] cursor-pointer" />
+                    View only {t.viewOnly && <span className="text-text-muted">(nothing can be changed, unlocks nothing)</span>}
+                  </label>
                   <input
                     value={t.unlockCode ?? ""}
                     onChange={(e) => update(i, { unlockCode: e.target.value })}

@@ -20,10 +20,10 @@ export type FactoryId = (typeof FACTORY_COLORS)[number]["id"];
 // Ready themes come from src/data/fm1Themes.ts (edited in the Store Studio). A theme is a name plus an order code;
 // a code that no longer decodes is skipped with a console warning, and there is always at least one theme.
 const FALLBACK_CODE = "FM1v2|F=LG,BK,-,=,-,-|L=CSORWH,CSMGWH,CSMGWH,CSMGWH|R=CSBLWH,CSGRWH,CSYEWH,CSRDWH|AB";
-export interface FixedTheme { id: string; name: string; build: Fm1Build; enabled: boolean; lock?: string }
+export interface FixedTheme { id: string; name: string; build: Fm1Build; enabled: boolean; lock?: string; viewOnly?: boolean }
 const decoded: FixedTheme[] = FM1_THEMES.flatMap((t, i) => {
   try {
-    return [{ id: t.id || `theme-${i + 1}`, name: t.name, build: decodeFm1(t.code), enabled: t.enabled !== false, lock: t.lock }];
+    return [{ id: t.id || `theme-${i + 1}`, name: t.name, build: decodeFm1(t.code), enabled: t.enabled !== false, lock: t.lock, viewOnly: !!t.viewOnly }];
   } catch (e) {
     console.warn(`FM1 theme "${t.name}" skipped: ${(e as Error).message}`);
     return [];

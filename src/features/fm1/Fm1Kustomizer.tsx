@@ -88,6 +88,10 @@ const UNLOCK_TIP_NODE = (
 const themeVisible = (t: (typeof FIXED_THEMES)[number], unlocked: string[]) =>
   !FM1_PUBLIC_VIEW || (t.enabled && (!t.lock || isUnlocked(unlocked, t.id, t.lock)));
 
+/** A view-only theme is shown as it is: no edits, and it unlocks nothing (the Studio still edits it, to design themes). */
+const isViewOnly = (id: string) => FM1_PUBLIC_VIEW && !!FIXED_THEMES.find((t) => t.id === id)?.viewOnly;
+const VIEW_ONLY_TIP = "This theme is view only: it comes exactly as shown. Copy its code to order it.";
+
 export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
   const info = KUSTOMIZER_PRODUCTS.find((p) => p.kind === (mode === "case" ? "fm1-case" : "fm1-knobs"))!;
   const allColors = colorsStore.getColors();
@@ -101,10 +105,10 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
   // perks: the buyer is on a theme they unlocked (or on their own build after unlocking one): all edits are open
   const themes = FIXED_THEMES.filter((t) => themeVisible(t, unlocked));
   const first = themes[0] ?? FIXED_THEMES[0];
-  const [perks, setPerks] = useState(() => !!first.lock);
+  const [perks, setPerks] = useState(() => !!first.lock && !first.viewOnly);
   // what this buyer has collected from the secret themes they unlocked (the Studio offers everything)
   const collected = (extra?: (typeof FIXED_THEMES)[number]) => {
-    const got = FIXED_THEMES.filter((t) => t.enabled && t.lock && (isUnlocked(unlocked, t.id, t.lock) || t === extra));
+    const got = FIXED_THEMES.filter((t) => t.enabled && t.lock && !t.viewOnly && (isUnlocked(unlocked, t.id, t.lock) || t === extra));
     return {
       badges: [...new Set(got.filter((t) => t.build.badge).map((t) => t.build.badge!))],
       sides: got.some((t) => t.build.side !== null && t.build.side !== t.build.body),
@@ -174,7 +178,7 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
   // color menu docked on the 3D view, opened by tapping a part (3D or 2D view)
   const [radial, setRadial] = useState(false);
   // every way into a customization (3D, 2D top view, part buttons) opens the color menu here: it also brings the editor to the top
-  const openRadial = () => { setRadial(true); toEditor(); };
+  const openRadial = () => { if (isViewOnly(themeIdRef.current)) return; setRadial(true); toEditor(); };
   const [thanks, setThanks] = useState(false);
   const [copyOk, setCopyOk] = useState(true);
   const host = useRef<HTMLDivElement>(null);
@@ -288,6 +292,7 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
 
 
   function pickFp(raw: FpPartName) {
+    if (isViewOnly(themeIdRef.current)) return setSoonAsk({ text: VIEW_ONLY_TIP });
     const cur = buildRef.current;
     const part = effPart(raw);
     let note: string | null = null;
@@ -304,6 +309,7 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
     setSelKnob(null); setTarget({ k: "fp", part }); scene.current?.focus("faceplate"); }
   function pickFaceplate() { pickFp("body"); }
   function pickKnob(s: Slot, part: "body" | "cap" = "body") {
+    if (isViewOnly(themeIdRef.current)) return setSoonAsk({ text: VIEW_ONLY_TIP });
     const k = build.knobs[s];
     if (part === "cap" && !hasCap(k.style, k.height)) part = "body";   // a model that takes no cap
     setSelKnob(s); setTarget({ k: "knob", slot: s, part }); scene.current?.focus(s);
@@ -319,6 +325,7 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
   // Everything the editor offers is editable. The parts it does not offer (sides color, firmware badge, logo color until a
   // secret theme unlocks them) stay as the theme has them, without saying they could be unlocked (see pickFp).
   const edit = (fn: (b: Fm1Build) => void) => {
+    if (isViewOnly(themeId)) return setSoonAsk({ text: VIEW_ONLY_TIP });
     const b = cloneBuild(build); fn(b);
     snap(); setBuild(b); setThemeId(""); setSoonAsk(null); };
   // paints the selected part (what `target` points at) with a color, on the build it is given
@@ -361,14 +368,24 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
     setVariant(selKnob, { style: n.st, height: n.h });
   };
 
-  const loadBuild = (b: Fm1Build, id: string) => {
+  const loadBuild = (b: Fm1Build, id: string, note?: string) => {
     // a locked (secret) theme opens every edit; another ready theme closes them; a saved build or a pasted code keeps
     // them open for a buyer who has unlocked a theme
     const fixed = FIXED_THEMES.find((t) => t.id === id);
-    const p = fixed ? !!fixed.lock : unlocked.length > 0;
-    const c = collected(fixed?.lock ? fixed : undefined);   // a theme unlocked this very moment counts already
+    const p = fixed ? !!fixed.lock && !fixed.viewOnly : FIXED_THEMES.some((t) => t.lock && !t.viewOnly && isUnlocked(unlocked, t.id, t.lock));
+    const c = collected(fixed?.lock && !fixed.viewOnly ? fixed : undefined);   // a theme unlocked this very moment counts already
     setPerks(p); FEAT = featFor(p, { sides: c.sides, badge: c.badges.length > 0, logo: c.logo });
-    snap(); setSoonAsk(null); setForceSplit(false); setOrigin(saved.some((x) => x.id === id) ? id : null); setBuild(FIXED_THEMES.some((t) => t.id === id) ? { ...cloneBuild(b), mode } : norm({ ...cloneBuild(b), mode })); setThemeId(id); setSelKnob(null); scene.current?.focus(null); scene.current?.clearHighlight(); };
+    const isFixed = FIXED_THEMES.some((t) => t.id === id);
+    const nb = isFixed ? { ...cloneBuild(b), mode } : norm({ ...cloneBuild(b), mode });
+    // a pasted code or saved build only keeps the exclusive parts this buyer has collected (the unlocked themes stored in this
+    // browser): anything else falls back to the basic part, with a note. Another buyer's shared code unlocks nothing.
+    let removed = false;
+    if (!isFixed && FM1_PUBLIC_VIEW) {
+      if (nb.side !== null && nb.side !== nb.body && !c.sides) { nb.side = null; removed = true; }
+      if (nb.badge !== null && !c.badges.includes(nb.badge)) { nb.badge = null; nb.logo = null; removed = true; }
+      if (nb.logo !== null && !c.logo) { nb.logo = null; removed = true; }
+    }
+    snap(); setSoonAsk(removed ? { text: note ?? "Exclusive parts you have not unlocked were swapped for the basic ones." } : null); setForceSplit(false); setOrigin(saved.some((x) => x.id === id) ? id : null); setBuild(nb); setThemeId(id); setSelKnob(null); scene.current?.focus(null); scene.current?.clearHighlight(); };
   const applyTheme = (id: string) => {
     const t = FIXED_THEMES.find((x) => x.id === id);
     if (t) return loadBuild(t.build, id);
@@ -395,7 +412,16 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
     playApplause(3.2, 0.7);   // the crowd joins in on the last chord (started now: browsers only allow sound right after a click)
   };
   const applyCode = () => {
-    try { loadBuild(decodeFm1(codeIn), ""); setMsg(""); setCodeIn(""); }
+    try {
+      const b = decodeFm1(codeIn);
+      // the code of a view-only theme opens that theme (still view only), not an editable copy of it
+      // the code of a ready theme: an open or unlocked one opens as that theme (a view-only one stays view only); a secret one
+      // the buyer has not unlocked loads without its exclusive parts and points to the unlock code
+      const same = FM1_PUBLIC_VIEW ? FIXED_THEMES.find((t) => t.enabled && encodeFm1(t.build) === encodeFm1({ ...b, mode: t.build.mode })) : undefined;
+      if (same && themeVisible(same, unlocked)) loadBuild(same.build, same.id);
+      else loadBuild(b, "", same ? "This is an exclusive theme. Type its unlock code to get all of its parts." : undefined);
+      setMsg(""); setCodeIn("");
+    }
     catch (e) { setMsg((e as Error).message); }
   };
   const nextName = () => `Custom ${Math.max(0, ...saved.map((t) => Number(/^Custom (\d+)$/.exec(t.name)?.[1] ?? 0))) + 1}`;
@@ -436,10 +462,18 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
 
   // an untouched theme carries parts the public editor does not offer (sides color, firmware badge): the note is only for that. Once the
   // buyer changes anything (themeId is cleared) the design is theirs and fully editable, so the note never comes back. The bezel color is editable.
-  const hasExclusive = themeId !== "" && ((build.side !== null && !FEAT.sides) || ((build.badge !== null || build.logo !== null) && !FEAT.badge && !FEAT.logo));
+  // A sides color equal to the faceplate is no special part (the sides just look like the faceplate), and parts the buyer has
+  // already collected by unlocking themes are theirs: the note is only for what this buyer cannot edit.
+  const hasExclusive = themeId !== "" && ((build.side !== null && build.side !== build.body && !FEAT.sides) || ((build.badge !== null || build.logo !== null) && !FEAT.badge && !FEAT.logo));
 
   // Faceplate / Accent + Bezel buttons. Only a chain between Accent and Bezel: linked it is whole and gray, on hover it turns red and
   // broken, a click cuts it. Cut it stays in the same place, broken and gray; on hover it turns red and whole, a click joins them again.
+  const viewOnly = isViewOnly(themeId);
+  const viewOnlyNote = (
+    <p className="border-l-2 border-accent pl-3 text-xs font-medium text-accent">
+      <span className="font-bold mr-1.5">VIEW ONLY</span>This theme comes exactly as shown. Copy its code below to order it.
+    </p>
+  );
   const exclusiveNote = (
     <p className="border-l-2 border-accent pl-3 text-xs font-medium text-accent">
       This theme includes exclusive parts that are not open for customization yet. You can order it as it is; changing anything removes them.
@@ -556,7 +590,7 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
             ...themes.map((t) => ({
               id: t.id, build: t.build,
               // the Studio shows every theme; mark the ones the public site hides or locks
-              name: FM1_PUBLIC_VIEW ? t.name : `${t.name}${!t.enabled ? " · OFF" : t.lock ? " · LOCKED" : ""}`,
+              name: FM1_PUBLIC_VIEW ? t.name : `${t.name}${!t.enabled ? " · OFF" : t.lock ? " · LOCKED" : ""}${t.viewOnly ? " · VIEW ONLY" : ""}`,
             })),
             ...(saved.map((t) => { try { return t.id === editingSaved ? { id: t.id, name: "Update?", build } : { id: t.id, name: t.name, build: decodeFm1(t.code) }; } catch { return null; } })
               .filter(Boolean) as { id: string; name: string; build: Fm1Build }[]),
@@ -705,8 +739,8 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
           {/* phone: the same two buttons, right under the 3D view instead of far below */}
           {mode === "case" && !selKnob && (
             <div className="lg:hidden flex flex-wrap items-center gap-2 text-xs" data-keep-radial>
-              {renderFpButtons()}
-              {hasExclusive && <div className="basis-full pt-1">{exclusiveNote}</div>}
+              {viewOnly ? viewOnlyNote : renderFpButtons()}
+              {hasExclusive && !viewOnly && <div className="basis-full pt-1">{exclusiveNote}</div>}
             </div>
           )}
           {/* knob card */}
@@ -839,7 +873,7 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
                 onFaceplate: () => { pickFaceplate(); openRadial(); },
                 onBezel: () => { pickFp("bezel"); openRadial(); },
                 onLogo: () => { pickFp("logo"); openRadial(); },
-                onGroup: (g, part) => { setSelKnob(null); setTarget({ k: "group", g, part }); openRadial(); },
+                onGroup: (g, part) => { if (isViewOnly(themeId)) return setSoonAsk({ text: VIEW_ONLY_TIP }); setSelKnob(null); setTarget({ k: "group", g, part }); openRadial(); },
               }}
             />
           </section>
@@ -847,8 +881,8 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
           {/* the two color parts of the case as buttons (the accent is small and easy to miss), plus what is coming */}
           {mode === "case" && (
             <div className="hidden lg:flex lg:w-4/5 lg:mr-auto flex-wrap items-center gap-2 text-xs" data-keep-radial>
-              {renderFpButtons()}
-              {hasExclusive && <div className="basis-full pt-1">{exclusiveNote}</div>}
+              {viewOnly ? viewOnlyNote : renderFpButtons()}
+              {hasExclusive && !viewOnly && <div className="basis-full pt-1">{exclusiveNote}</div>}
             </div>
           )}
 

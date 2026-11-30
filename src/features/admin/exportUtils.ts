@@ -24,14 +24,14 @@ export const STORE_MODE: StoreMode = {
   downloadFile("storeMode.ts", content);
 }
 
-export async function exportFm1ThemesTs(themes: { id: string; name: string; code: string; enabled?: boolean; lock?: string }[]): Promise<void> {
+export async function exportFm1ThemesTs(themes: { id: string; name: string; code: string; enabled?: boolean; lock?: string; viewOnly?: boolean }[]): Promise<void> {
   const used = new Set<string>();
   const rows = themes.map((t, i) => {
     const slug = (t.id || t.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `theme-${i + 1}`;
     let id = slug;
     for (let n = 2; used.has(id); n++) id = `${slug}-${n}`;
     used.add(id);
-    const extra = `${t.enabled === false ? ", enabled: false" : ""}${t.lock ? `, lock: ${JSON.stringify(t.lock)}` : ""}`;
+    const extra = `${t.enabled === false ? ", enabled: false" : ""}${t.lock ? `, lock: ${JSON.stringify(t.lock)}` : ""}${t.viewOnly ? ", viewOnly: true" : ""}`;
     return `  { id: ${JSON.stringify(id)}, name: ${JSON.stringify(t.name.trim())}, code: ${JSON.stringify(t.code.trim())}${extra} },`;
   });
   const content = `// FM1_Kz ready themes (the strip at the top of the Kustomizer).
@@ -41,7 +41,8 @@ export async function exportFm1ThemesTs(themes: { id: string; name: string; code
 // enabled: false = hidden on the public site (ready but not released yet).
 // lock: SHA-256 of a secret unlock code (see src/features/fm1/themeLock.ts); the theme only shows for buyers who
 // typed that code in the Kustomizer. The code itself is never stored here.
-export interface Fm1ThemeData { id: string; name: string; code: string; enabled?: boolean; lock?: string }
+// viewOnly: shown exactly as it is: nothing can be changed and it unlocks nothing else (the buyer copies its code to order it).
+export interface Fm1ThemeData { id: string; name: string; code: string; enabled?: boolean; lock?: string; viewOnly?: boolean }
 
 export const FM1_THEMES: Fm1ThemeData[] = [
 ${rows.join("\n")}
