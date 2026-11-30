@@ -650,6 +650,10 @@ export function Fm1Kustomizer({ mode }: { mode: "case" | "knobs" }) {
             {radial && (
         <RadialColorMenu colors={target.k === "fp" ? caseColors.filter((c) => !c.knobsOnly) : knobColors} currentId={curId} title={targetLabel.replace(/^KNOBS? /, "").replace(" · ", " ")}
           onPick={(id) => setColor(id)} onPreview={setPreview} onClose={() => { setPreview(null); setRadial(false); }}>
+          {/* the case colors are limited for the launch: say more are on the way */}
+          {mode === "case" && target.k === "fp" && (
+            <span className="px-2 sm:px-3 min-h-7 sm:min-h-9 flex items-center text-[11px] sm:text-xs text-text-muted bg-[#0d0d0c]/90">More colors coming soon</span>
+          )}
           {mode === "case" && target.k === "fp" && target.part === "side" && build.side !== null && (
             <button onClick={() => edit((b) => { b.side = null; })} className="px-2 sm:px-3 min-h-7 sm:min-h-9 text-[11px] sm:text-xs border border-border-light text-text-primary cursor-pointer bg-[#0d0d0c]/90">Follow faceplate</button>
           )}
